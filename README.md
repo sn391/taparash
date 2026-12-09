@@ -81,7 +81,7 @@ Each chunk passes through gates in order. The first failure stops processing.
 | 1 | Length (min / max) | `LENGTH_TOO_SHORT` / `LENGTH_TOO_LONG` |
 | 2 | PII masking | — (text is masked, not rejected) |
 | 3 | Shannon entropy (gibberish) | `HIGH_ENTROPY` |
-| 4 | Heuristic quality (Gopher/C4 rules) | `HIGH_LINE_LENGTH_RATIO` / `HIGH_SYMBOL_DENSITY` / `HIGH_WORD_REPETITION` |
+| 4 | Heuristic quality (Gopher/C4 rules) | `HIGH_LINE_LENGTH_RATIO` / `HIGH_SYMBOL_DENSITY` / `HIGH_WORD_REPETITION` / `HIGH_CHARACTER_REPETITION` |
 | 5 | Language identification | `LANGUAGE_NOT_ALLOWED` |
 | 6 | Exact dedup (SHA-256) | `EXACT_DUPLICATE` |
 | 7 | Fuzzy dedup (MinHash LSH) | `FUZZY_DUPLICATE` |
@@ -138,7 +138,7 @@ The REST API provides the same check at `POST /query/protect`. Supply custom reg
 - **European PII** (opt-in) — IBAN (ISO 13616), EU VAT (27 member states + UK), local phone formats (UK/FR/DE)
 - **Extensible PII** — plug in any custom detector via `PIIDetector` protocol
 - **Exact + Fuzzy Dedup** — SHA-256 hash and MinHash LSH
-- **Heuristic Quality Filter** — Gopher/C4 rules: line-length ratio, symbol density, word repetition
+- **Heuristic Quality Filter** — Gopher/C4 rules: line-length ratio, symbol density, word repetition, and long repeated-character runs
 - **Language Identification** — offline fastText via `langdetect` (optional)
 - **Entropy Filter** — rejects gibberish, binary payloads, corrupted OCR
 - **Dead Letter Queue** — SQLite audit log of every rejected chunk with provenance
@@ -719,16 +719,10 @@ pytest tests/
 
 ## Roadmap
 
-| Version | Status | Highlights |
-|---------|--------|------------|
-| v0.1 | ✅ | Length, PII, entropy, exact + fuzzy dedup |
-| v0.2 | ✅ | Semantic dedup, DLQ, parallel processing |
-| v0.3 | ✅ | NLI contradiction detection, profiling, document connectors |
-| v0.4 | ✅ | Observability, extensible PII, distributed (Ray) backend |
-| v0.5 | ✅ | Multi-language PII (IBAN/VAT/EU phone), CLI tool, LangChain adapter |
-| v0.6 | ✅ | LlamaIndex adapter, async API (`aprocess_batch`), REST API, YAML/TOML config, CLI |
-| v0.7 | ✅ | Prometheus metrics (`/metrics` endpoint + `TaparashCollector`) |
-| v0.8 | 🔜 | Streaming mode, custom gate plugins |
+| Status | Highlights |
+|--------|------------|
+| Implemented in the current codebase (0.5.1) | Interactive dashboard, policy profiles, audit export, streaming ingestion, `taparash check`, explainable quality scores, and query protection |
+| Planned | Custom gate plugins, JSON/CSV schema validation, cloud storage connectors, data-drift monitoring, and human review/feedback |
 
 ---
 
