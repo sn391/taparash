@@ -183,7 +183,7 @@ def create_app(config=None) -> "FastAPI":
         from pipeline import TaparashFilter  # type: ignore[no-redef]
         from core.pii import PIIMasker  # type: ignore[no-redef]
         from query_guard import QueryGuard  # type: ignore[no-redef]
-        __version__ = "0.5.0"
+        __version__ = "0.5.1"
 
     _config = config or QualityConfig(enable_dlq=False)
     _filter = TaparashFilter(_config)
