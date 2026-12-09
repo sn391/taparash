@@ -719,10 +719,17 @@ pytest tests/
 
 ## Roadmap
 
-| Status | Highlights |
-|--------|------------|
-| Implemented in the current codebase (0.5.1) | Interactive dashboard, policy profiles, audit export, streaming ingestion, `taparash check`, explainable quality scores, and query protection |
-| Planned | Custom gate plugins, JSON/CSV schema validation, cloud storage connectors, data-drift monitoring, and human review/feedback |
+| Version | Status | Highlights |
+|---------|--------|------------|
+| v0.1 | ✅ | Length, PII masking, entropy, exact + fuzzy dedup |
+| v0.2 | ✅ | Semantic dedup, DLQ, parallel processing |
+| v0.3 | ✅ | NLI contradiction detection, profiling, PDF/HTML document connectors |
+| v0.4 | ✅ | Observability, extensible PII, distributed (Ray) backend |
+| v0.5 | ✅ | Multi-language PII, CLI, LangChain/LlamaIndex adapters, async and REST APIs, YAML/TOML config, Prometheus metrics |
+| v0.5.1 | ✅ In repo | Dashboard, audit export, policy profiles, streaming ingestion, CI/CD quality gate, explainable scores, query protection |
+| v0.6 | 🔜 | Custom gate plugins, JSON/CSV schema validation |
+| v0.7 | 🔜 | Cloud storage connectors, human review and feedback loop |
+| v0.8 | 🔜 | Data-drift monitoring and quality trend reports |
 
 ---
 
