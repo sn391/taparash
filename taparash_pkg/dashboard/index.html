@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111a17" />
+    <meta name="description" content="Explore illustrative Taparash data-quality impact and run a live local filtering demo." />
+    <title>Taparash — Corpus Impact Studio</title>
+    <link rel="stylesheet" href="/dashboard/styles.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="#top" aria-label="Taparash home">
+        <span class="brand-mark">t.</span>
+        <span class="brand-copy"><strong>taparash</strong><small>DATA IMPACT STUDIO</small></span>
+      </a>
+
+      <div class="side-label">WORKSPACE</div>
+      <nav class="side-nav" aria-label="Dashboard navigation">
+        <a class="nav-link active" href="#impact"><span class="nav-glyph">◧</span>Impact overview</a>
+        <a class="nav-link" href="#breakdown"><span class="nav-glyph">⌁</span>Reduction breakdown</a>
+        <a class="nav-link" href="#live-demo"><span class="nav-glyph">↗</span>Live filter demo</a>
+      </nav>
+
+      <div class="sidebar-note">
+        <span class="note-orb"></span>
+        <div><strong>Private by design</strong><small>Local processing · zero LLM calls</small></div>
+      </div>
+
+      <div class="server-state">
+        <span class="status-dot"></span>
+        <span id="server-state">Connecting to API</span>
+        <small id="server-version">Taparash</small>
+      </div>
+    </aside>
+
+    <main id="top">
+      <header class="topbar">
+        <div class="breadcrumb">TAPARASH <span>/</span> IMPACT OVERVIEW</div>
+        <div class="top-actions">
+          <span class="simulation-badge"><i></i> ILLUSTRATIVE SIMULATION</span>
+          <button class="export-button" id="export-report"><span>↓</span> Export snapshot</button>
+        </div>
+      </header>
+
+      <section class="intro" id="impact">
+        <div>
+          <p class="eyebrow">THE DATA QUALITY GATEWAY</p>
+          <h1>Cleaner data.<br /><em>Smarter spend.</em></h1>
+          <p class="intro-copy">Estimate what your LLM or data pipeline won’t need to process.</p>
+        </div>
+        <div class="intro-aside">
+          <span class="aside-index">01 — IMPACT ESTIMATOR</span>
+          <p>Illustrative scenario, updated as you adjust inputs.</p>
+          <span class="assumption-tag">ESTIMATES · NOT BENCHMARKS</span>
+        </div>
+      </section>
+
+      <section class="simulator-controls" aria-label="Simulation assumptions">
+        <div class="control-intro">
+          <span class="control-icon">✳</span>
+          <div><strong>Corpus inputs</strong><small>Instant estimate</small></div>
+        </div>
+        <label class="range-control" for="chunk-count">
+          <span class="control-label">Chunks <output id="chunk-count-label">250,000</output></span>
+          <input id="chunk-count" type="range" min="10000" max="1000000" step="10000" value="250000" />
+          <span class="range-ends"><span>10K</span><span>1M</span></span>
+        </label>
+        <label class="select-control" for="avg-tokens">
+          <span class="control-label">Chunk length</span>
+          <select id="avg-tokens">
+            <option value="120">120 tokens · short</option>
+            <option value="240" selected>240 tokens · typical</option>
+            <option value="480">480 tokens · long</option>
+          </select>
+        </label>
+        <label class="select-control data-type-control" for="data-type">
+          <span class="control-label">Data type</span>
+          <select id="data-type">
+            <option value="mixed" selected>Mixed RAG corpus</option>
+            <option value="support">Support knowledge base</option>
+            <option value="product">Product documentation</option>
+            <option value="research">Research papers</option>
+            <option value="web">Web crawl</option>
+          </select>
+        </label>
+        <label class="range-control rate-slider-control" for="filter-rate">
+          <span class="control-label">Filter rate <output id="filter-rate-label">38%</output></span>
+          <input id="filter-rate" type="range" min="10" max="65" step="1" value="38" />
+          <span class="range-ends"><span>10%</span><span>65%</span></span>
+        </label>
+      </section>
+
+      <section class="hero-impact" aria-label="Estimated impact">
+        <div class="hero-main">
+          <div class="hero-topline">
+            <span class="hero-kicker"><span class="live-pulse"></span> ESTIMATED TOKENS AVOIDED</span>
+            <span class="hero-synthetic">DEMO DATA</span>
+          </div>
+          <div class="hero-number-row">
+            <strong id="tokens-saved">25.2<span>M</span></strong>
+            <span class="hero-percent" id="reduction-pill">↓ 42%<small>less sent downstream</small></span>
+          </div>
+          <p class="hero-explainer">Estimated tokens filtered before reaching your model or pipeline.</p>
+          <div class="hero-foot">
+            <span>LOCAL · ZERO LLM</span><span class="foot-divider"></span>
+            <span id="scenario-label">250K · mixed RAG</span>
+          </div>
+          <svg class="hero-art" viewBox="0 0 360 200" fill="none" aria-hidden="true">
+            <path d="M5 160C52 158 54 94 99 100C144 106 140 151 184 133C228 115 219 57 267 68C315 79 309 122 355 24" stroke="url(#glow)" stroke-width="2"/>
+            <path d="M5 174C52 172 54 108 99 114C144 120 140 165 184 147C228 129 219 71 267 82C315 93 309 136 355 38" stroke="#9BE6C0" stroke-opacity=".14"/>
+            <circle cx="267" cy="68" r="4" fill="#B7F3D1"/><circle cx="267" cy="68" r="10" stroke="#B7F3D1" stroke-opacity=".2"/>
+            <defs><linearGradient id="glow" x1="5" y1="100" x2="355" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#6ED9A4" stop-opacity="0"/><stop offset=".48" stop-color="#6ED9A4"/><stop offset="1" stop-color="#BDF5D5"/></linearGradient></defs>
+          </svg>
+        </div>
+        <div class="hero-side">
+          <div class="hero-side-head"><span>THE PAYLOAD GAP</span><span class="mini-dot"></span></div>
+          <div class="payload-row">
+            <div class="payload-label"><span>Without gateway</span><strong id="baseline-tokens">60.0M <small>tokens</small></strong></div>
+            <div class="payload-track"><span class="payload-fill baseline-fill"></span></div>
+          </div>
+          <div class="payload-row">
+            <div class="payload-label"><span>With Taparash</span><strong id="forwarded-share">62%</strong><strong id="forwarded-tokens">34.8M <small>tokens</small></strong></div>
+            <div class="payload-track"><span class="payload-fill forwarded-fill" id="forwarded-bar"></span></div>
+          </div>
+          <div class="gap-callout"><span class="gap-arrow">↘</span><span><strong id="chunks-removed">105,000</strong> chunks filtered from this scenario</span></div>
+          <div class="hero-side-foot">Same source · less downstream</div>
+        </div>
+      </section>
+
+      <section class="benefit-strip" aria-label="Taparash benefits">
+        <div><span>↓</span><strong>Reduce LLM input</strong></div>
+        <div><span>✳</span><strong>Cleaner retrieval</strong></div>
+        <div><span>◈</span><strong>Mask PII locally</strong></div>
+        <div><span>0</span><strong>No LLM calls to filter</strong></div>
+      </section>
+
+      <section class="kpi-grid" aria-label="Impact key performance indicators">
+        <article class="kpi-card">
+          <div class="kpi-top"><span>Payload reduction</span><span class="kpi-icon green-icon">↘</span></div>
+          <strong id="payload-reduction">42<span>%</span></strong>
+          <p>estimated content filtered upstream</p>
+          <div class="kpi-line"><span id="reduction-line"></span></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-top"><span>Tokens forwarded</span><span class="kpi-icon blue-icon">◌</span></div>
+          <strong id="tokens-forwarded-kpi">34.8<span>M</span></strong>
+          <p>estimated input to the next stage</p>
+          <div class="kpi-footnote">from <span id="source-tokens-note">60.0M</span> source tokens</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-top"><span>Payload not sent</span><span class="kpi-icon amber-icon">⌁</span></div>
+          <strong id="payload-saved">100.8<span>MB</span></strong>
+          <p>approximate text payload removed <span class="muted">· 4 chars/token</span></p>
+          <div class="kpi-footnote">Estimate only · tokenization varies by model</div>
+        </article>
+        <article class="kpi-card cost-card">
+          <div class="kpi-top"><span>Illustrative input spend avoided</span><span class="kpi-icon purple-icon">$</span></div>
+          <strong id="cost-saved">$3.78</strong>
+          <p>at your editable input-token rate</p>
+          <label class="rate-control" for="token-rate"><span>Rate / 1M input tokens</span><span>$<input id="token-rate" type="number" min="0" max="1000" step="0.01" value="0.15" /></span></label>
+        </article>
+      </section>
+
+      <section class="analysis-grid" id="breakdown">
+        <article class="panel breakdown-panel">
+          <div class="panel-heading">
+            <div><span class="section-index">02</span><div><h2>What gets filtered</h2><p>Illustrative share of source chunks</p></div></div>
+            <span class="assumption-chip">SIMULATED MIX</span>
+          </div>
+          <div class="breakdown-list">
+            <div class="breakdown-item"><div class="breakdown-name"><span class="legend-dot exact"></span><span>Exact duplicates</span><strong id="exact-count">45,000</strong></div><div class="breakdown-track"><span class="breakdown-fill exact-fill" id="exact-bar"></span></div><small id="exact-percent">18% of source chunks</small></div>
+            <div class="breakdown-item"><div class="breakdown-name"><span class="legend-dot fuzzy"></span><span>Near duplicates</span><strong id="fuzzy-count">25,000</strong></div><div class="breakdown-track"><span class="breakdown-fill fuzzy-fill" id="fuzzy-bar"></span></div><small id="fuzzy-percent">10% of source chunks</small></div>
+            <div class="breakdown-item"><div class="breakdown-name"><span class="legend-dot quality"></span><span>Quality / noise gates</span><strong id="quality-count">25,000</strong></div><div class="breakdown-track"><span class="breakdown-fill quality-fill" id="quality-bar"></span></div><small id="quality-percent">10% of source chunks</small></div>
+          </div>
+          <div class="breakdown-note"><span>i</span><p>PII is masked, not removed. Actual results vary by corpus and settings.</p></div>
+        </article>
+
+        <article class="panel comparison-panel">
+          <div class="panel-heading">
+            <div><span class="section-index">03</span><div><h2>Before → after</h2><p>Estimated batch volume</p></div></div>
+          </div>
+          <div class="comparison">
+            <div class="compare-side before-side">
+              <span class="compare-label"><i></i>NO GATEWAY</span>
+              <strong id="before-count">250,000</strong><small>chunks entering downstream</small>
+              <div class="compare-stack"><span></span></div>
+              <b id="before-tokens">60.0M tokens</b>
+            </div>
+            <div class="compare-connector"><span>→</span><small>TAPARASH</small></div>
+            <div class="compare-side after-side">
+              <span class="compare-label"><i></i>WITH GATEWAY</span>
+              <strong id="after-count">145,000</strong><small>chunks forwarded</small>
+              <div class="compare-stack"><span id="after-stack"></span></div>
+              <b id="after-tokens">34.8M tokens</b>
+            </div>
+          </div>
+          <div class="compare-caption"><span class="caption-rule"></span><span>Accepted content continues downstream.</span></div>
+        </article>
+      </section>
+
+      <details class="live-section" id="live-demo">
+        <summary class="live-toggle">
+          <span><small>OPTIONAL · LOCAL API</small><strong>Try a real batch</strong></span>
+          <i>+</i>
+        </summary>
+        <div class="live-heading">
+          <div><p class="eyebrow">LIVE FILTER</p><h2>Test your chunks</h2><p>Batch results or watch each chunk stream through.</p></div>
+          <span class="api-badge"><i></i><span id="api-label">CHECKING LOCAL API</span></span>
+        </div>
+        <div class="live-workspace">
+          <div class="live-input">
+          <div class="live-input-top"><strong>Sample chunks</strong><button class="text-button" id="clear-input">Clear</button></div>
+          <label class="policy-control" for="policy-profile">
+            <span>Policy profile</span>
+            <select id="policy-profile">
+              <option value="gdpr-rag">GDPR-oriented RAG</option>
+              <option value="healthcare">Healthcare</option>
+              <option value="strict-enterprise">Strict enterprise</option>
+            </select>
+          </label>
+          <p class="policy-note">Configurable starting points · not compliance certifications</p>
+            <textarea id="chunk-input" spellcheck="false" placeholder="Paste text chunks here, one per line..."></textarea>
+            <div class="samples">
+              <span>Load sample</span>
+              <button data-sample="rag">RAG corpus</button><button data-sample="pii">PII</button><button data-sample="gibberish">Noise</button><button data-sample="duplicates">Duplicates</button>
+            </div>
+            <div class="run-actions">
+              <button class="run-button" id="run-pipeline"><span>Run live filter</span><span>↗</span></button>
+              <button class="stream-button" id="stream-pipeline"><span>Stream chunks live</span><span>⇢</span></button>
+            </div>
+          </div>
+          <div class="live-output">
+            <div class="live-output-head">
+              <strong>Decision trail</strong>
+              <button id="export-audit" class="audit-export-button" disabled>Export audit bundle</button>
+            </div>
+            <div id="empty-state" class="empty-state">
+              <span class="empty-mark">⌁</span>
+              <strong>Sample ready · 3 chunks</strong>
+              <div class="sample-actions">
+                <button id="run-sample" class="sample-run-button">Run batch <span>→</span></button>
+                <button id="stream-sample" class="sample-run-button stream-sample-button">Stream sample <span>⇢</span></button>
+              </div>
+            </div>
+            <div id="results" class="results" hidden></div>
+            <div class="live-summary" id="live-summary" hidden><span>Last run</span><b id="live-total">0 chunks</b><i>·</i><b id="live-accepted">0 forwarded</b><i>·</i><b id="live-rejected">0 filtered</b></div>
+          </div>
+        </div>
+        <section class="query-guard-panel" aria-label="Query protection demo">
+          <div class="query-guard-heading"><div><p class="eyebrow">BEFORE RETRIEVAL</p><h3>Query protection</h3></div><span>Local PII mask · heuristic injection block</span></div>
+          <label class="query-input-label" for="query-input">User query</label>
+          <textarea id="query-input" spellcheck="false" placeholder="Enter a query to check before it reaches your retriever or model."></textarea>
+          <div class="query-actions"><button id="query-sample" class="text-button">Load unsafe sample</button><button id="protect-query" class="run-button">Check query</button></div>
+          <div id="query-result" class="query-result" hidden aria-live="polite"></div>
+          <p class="policy-note">Pattern checks are heuristic, not a complete prompt-injection defense.</p>
+        </section>
+      </details>
+
+      <footer class="page-footer"><span>TAPARASH · LOCAL DATA QUALITY</span><span>Illustrative estimates · actual results vary</span></footer>
+    </main>
+
+    <script src="/dashboard/app.js"></script>
+  </body>
+</html>

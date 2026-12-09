@@ -130,7 +130,7 @@ packages = ["taparash", "taparash.core", "taparash.engines", "taparash.connector
 taparash = "taparash_pkg"
 
 [tool.setuptools.package-data]
-taparash = ["py.typed"]
+taparash = ["py.typed", "dashboard/*.html", "dashboard/*.css", "dashboard/*.js"]
 
 [tool.black]
 line-length = 100

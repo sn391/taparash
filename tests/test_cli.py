@@ -133,6 +133,97 @@ def test_filter_no_dedup_flag():
     assert len(lines) == 2  # both pass when dedup disabled
 
 
+def test_filter_policy_profile_masks_european_identifiers():
+    stdin = make_jsonl(
+        "Wire transfer to GB29NWBK60161331926819 should be completed promptly."
+    )
+    stdout, stderr, code = run_cli(
+        "filter", "-", "--profile", "gdpr-rag", "--no-entropy", "--no-dlq",
+        stdin_text=stdin,
+    )
+    assert code == 0, stderr
+    filtered = json.loads(stdout.strip())["text"]
+    assert "GB29NWBK60161331926819" not in filtered
+    assert "[REDACTED]" in filtered
+
+
+def test_filter_config_values_override_policy_profile():
+    config_path = tempfile.NamedTemporaryFile(
+        suffix=".toml", delete=False, mode="w", encoding="utf-8"
+    )
+    config_path.write(
+        "enable_pii_masking = false\nenable_dlq = false\nentropy_threshold = 5.5\n"
+    )
+    config_path.close()
+    stdin = make_jsonl("Contact admin@example.com for assistance with your account.")
+    try:
+        stdout, stderr, code = run_cli(
+            "filter", "-", "--profile", "gdpr-rag", "--config", config_path.name,
+            stdin_text=stdin,
+        )
+        assert code == 0, stderr
+        assert "admin@example.com" in json.loads(stdout.strip())["text"]
+    finally:
+        os.unlink(config_path.name)
+
+
+def test_filter_unknown_policy_profile_fails_clearly():
+    stdout, stderr, code = run_cli(
+        "filter", "-", "--profile", "unknown", stdin_text=make_jsonl("Valid chunk content.")
+    )
+    assert code == 1
+    assert stdout == ""
+    assert "Unknown policy profile" in stderr
+
+
+def test_check_fails_on_pii_and_reports_machine_readable_summary():
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "policy.md")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("Contact qa@example.com for assistance with this account.\n")
+        stdout, stderr, code = run_cli(
+            "check", folder, "--fail-on", "pii-hit", "--no-entropy", "--json"
+        )
+
+    assert code == 1
+    assert stderr == ""
+    summary = json.loads(stdout)
+    assert summary["total"] == 1
+    assert summary["pii_hits"] == 1
+    assert summary["failures"] == ["PII detected and masked"]
+
+
+def test_check_passes_clean_input_and_can_gate_on_score():
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "clean.txt")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("A clear and useful policy paragraph for the retrieval pipeline.\n")
+        stdout, _, code = run_cli(
+            "check", path, "--fail-on", "rejected", "--no-entropy", "--min-score", "80"
+        )
+
+    assert code == 0
+    assert "PASSED:" in stdout
+
+
+def test_check_rejects_empty_corpus_and_invalid_minimum_score():
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "empty.txt")
+        with open(path, "w", encoding="utf-8"):
+            pass
+        _, empty_error, empty_code = run_cli("check", path)
+        _, score_error, score_code = run_cli("check", path, "--min-score", "101")
+
+    assert empty_code == 1
+    assert "no text chunks" in empty_error
+    assert score_code == 1
+    assert "--min-score must be between 0 and 100" in score_error
+
+
 def test_filter_custom_text_field():
     record = json.dumps({"content": "This is a valid piece of content for the test pipeline."})
     stdin = record + "\n"

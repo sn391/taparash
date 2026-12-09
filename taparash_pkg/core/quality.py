@@ -37,10 +37,14 @@ class HeuristicQualityFilter:
       (i.e. ``(total - unique) / total``).  Catches spam patterns like
       "click click click buy now buy now".
 
+    * ``character_repetition`` — rejects unusually long runs of one character,
+      which commonly indicate placeholder or corrupted text.
+
     All checks are applied in sequence; the first failure short-circuits.
     """
 
     _WORD_RE = re.compile(r'\b\w+\b')
+    _REPEATED_CHARACTER_RE = re.compile(r"(.)\1{39}")
 
     def __init__(
         self,
@@ -71,6 +75,7 @@ class HeuristicQualityFilter:
             self._check_line_length_ratio,
             self._check_symbol_density,
             self._check_word_repetition,
+            self._check_character_repetition,
         ):
             result = check_fn(text)
             if not result.passed:
@@ -130,5 +135,14 @@ class HeuristicQualityFilter:
                     f"Word repetition ratio {ratio:.1%} exceeds threshold "
                     f"{self.max_word_repetition_ratio:.1%}"
                 ),
+            )
+        return QualityCheckResult(passed=True)
+
+    def _check_character_repetition(self, text: str) -> QualityCheckResult:
+        if self._REPEATED_CHARACTER_RE.search(text):
+            return QualityCheckResult(
+                passed=False,
+                reason_code="HIGH_CHARACTER_REPETITION",
+                reason_detail="A character is repeated at least 40 times consecutively.",
             )
         return QualityCheckResult(passed=True)

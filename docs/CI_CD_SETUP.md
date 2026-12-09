@@ -209,7 +209,19 @@ pytest tests/ -v
 
 # With coverage
 pytest tests/ --cov=taparash_pkg --cov-report=html
+
+# Gate a documentation corpus; exits non-zero on any selected finding
+taparash check ./docs --min-length 1 --no-entropy --no-dedup --fail-on pii-hit --fail-on rejected --min-score 60
 ```
+
+`taparash check` accepts text, Markdown, reStructuredText, and JSONL files or directories. It does not write filtered output and disables the dead-letter queue. Add the command as a workflow step to make the findings a required CI status check:
+
+```yaml
+- name: Check documentation quality
+  run: taparash check ./docs --min-length 1 --no-entropy --no-dedup --fail-on pii-hit --fail-on rejected --min-score 60
+```
+
+Use `--json` to emit a machine-readable summary, `--config` or `--profile` to choose policy settings, and `--no-entropy` / `--no-pii` to explicitly disable a gate when appropriate. Tune thresholds for the input being checked; for example, documentation with headings may need a lower `--min-length` than a RAG corpus.
 
 ### Check Code Quality
 

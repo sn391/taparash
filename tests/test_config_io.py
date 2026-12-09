@@ -61,6 +61,15 @@ class TestLoadTOML:
         finally:
             os.unlink(path)
 
+    def test_load_config_values_preserves_only_explicit_settings(self):
+        from taparash.config_io import load_config_values
+
+        path = write_tmp("min_chunk_length = 12\n", ".toml")
+        try:
+            assert load_config_values(path) == {"min_chunk_length": 12}
+        finally:
+            os.unlink(path)
+
     def test_toml_boolean_fields(self):
         path = write_tmp(
             "enable_pii_masking = false\npii_mask_iban = true\n", ".toml"

@@ -100,6 +100,11 @@ def load_config(path: Union[str, Path]) -> QualityConfig:
         ImportError: If the required parser library is not installed.
         FileNotFoundError: If the file does not exist.
     """
+    return QualityConfig(**load_config_values(path))
+
+
+def load_config_values(path: Union[str, Path]) -> dict:
+    """Load and validate explicit config-file values without filling defaults."""
     path = str(path)
     lower = path.lower()
 
@@ -120,7 +125,9 @@ def load_config(path: Union[str, Path]) -> QualityConfig:
             f"Valid keys: {', '.join(sorted(_VALID_FIELDS))}"
         )
 
-    return QualityConfig(**{k: v for k, v in raw.items() if k in _VALID_FIELDS})
+    values = {k: v for k, v in raw.items() if k in _VALID_FIELDS}
+    QualityConfig(**values)
+    return values
 
 
 def save_config(config: QualityConfig, path: Union[str, Path]) -> None:

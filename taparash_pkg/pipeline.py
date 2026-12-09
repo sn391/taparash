@@ -265,15 +265,136 @@ class TaparashFilter:
         if rejection:
             rejection.source_metadata = source_metadata
             pii_hits = rejection.metadata.get("pii_masked_count", 0)
+            self._add_quality_explanation(rejection)
             self._emit_metrics(start, pii_hits)
             return rejection
 
         # Process stateful gates
         result = self._process_stateful_gates(processed_text, original_text, pii_matches)
         result.source_metadata = source_metadata
+        self._add_quality_explanation(result)
         pii_hits = result.metadata.get("pii_masked_count", 0)
         self._emit_metrics(start, pii_hits)
         return result
+
+    def _add_quality_explanation(self, result: FilterResult) -> None:
+        """Attach an explainable score for gates reached by this result."""
+        gates = [
+            ("length", "Length", True, ("LENGTH_TOO_SHORT", "LENGTH_TOO_LONG"), True),
+            ("pii", "PII masking", self.config.enable_pii_masking, (), False),
+            ("entropy", "Entropy", self.config.enable_entropy_check, ("HIGH_ENTROPY",), True),
+            (
+                "heuristic_quality",
+                "Heuristic quality",
+                self.config.enable_heuristic_quality,
+                (
+                    "HIGH_LINE_LENGTH_RATIO",
+                    "HIGH_SYMBOL_DENSITY",
+                    "HIGH_WORD_REPETITION",
+                    "HIGH_CHARACTER_REPETITION",
+                ),
+                True,
+            ),
+            (
+                "language",
+                "Language",
+                self.config.enable_language_filter,
+                ("LANGUAGE_NOT_ALLOWED",),
+                True,
+            ),
+            (
+                "exact_dedup",
+                "Exact deduplication",
+                self.config.enable_exact_dedup,
+                ("EXACT_DUPLICATE",),
+                True,
+            ),
+            (
+                "fuzzy_dedup",
+                "Fuzzy deduplication",
+                self.config.enable_fuzzy_dedup,
+                ("FUZZY_DUPLICATE",),
+                True,
+            ),
+            (
+                "semantic_dedup",
+                "Semantic deduplication",
+                self.config.enable_semantic_dedup,
+                ("SEMANTIC_DUPLICATE",),
+                True,
+            ),
+            (
+                "contradiction",
+                "Contradiction detection",
+                self.config.check_contradictions,
+                ("CONTRADICTION",),
+                True,
+            ),
+        ]
+        failed_index = next(
+            (
+                index
+                for index, (_, _, _, failure_codes, _) in enumerate(gates)
+                if result.reason_code in failure_codes
+            ),
+            None,
+        )
+        pii_count = int(result.metadata.get("pii_masked_count", 0) or 0)
+        evaluated = 0
+        passed = 0
+        explanations = []
+
+        for index, (key, name, enabled, failure_codes, scored) in enumerate(gates):
+            if not enabled:
+                status = "skipped"
+                detail = "Disabled by configuration."
+            elif failed_index is not None and index > failed_index:
+                status = "not_run"
+                detail = "Not evaluated after an earlier gate rejected this chunk."
+            elif index == failed_index:
+                status = "fail"
+                detail = result.reason_detail or result.reason_code or "Gate rejected the chunk."
+            elif key == "pii":
+                status = "masked" if pii_count else "pass"
+                detail = (
+                    f"Masked {pii_count} detected item(s)."
+                    if pii_count
+                    else "No PII detected."
+                )
+            elif key == "length":
+                detail = (
+                    f"{len(result.original_text)} characters; allowed range is "
+                    f"{self.config.min_chunk_length}-{self.config.max_chunk_length}."
+                )
+                status = "pass"
+            elif key == "entropy":
+                entropy = result.metadata.get("entropy")
+                detail = (
+                    f"Entropy {entropy:.2f} is within threshold "
+                    f"{self.config.entropy_threshold}."
+                    if isinstance(entropy, (int, float))
+                    else f"Within configured threshold {self.config.entropy_threshold}."
+                )
+                status = "pass"
+            else:
+                status = "pass"
+                detail = "Passed."
+
+            if enabled and scored and status in {"pass", "fail"}:
+                evaluated += 1
+                if status == "pass":
+                    passed += 1
+            explanations.append({
+                "gate": key,
+                "name": name,
+                "status": status,
+                "reason_code": result.reason_code if status == "fail" else None,
+                "detail": detail,
+                "scored": bool(enabled and scored and status in {"pass", "fail"}),
+            })
+
+        result.metadata["quality_score"] = round(100 * passed / evaluated, 1) if evaluated else 0.0
+        result.metadata["gate_results"] = explanations
 
     def _process_stateless_gates(self, text: str, original_text: str) -> Optional[Tuple[str, List, Optional[FilterResult]]]:
         """
@@ -596,10 +717,12 @@ class TaparashFilter:
             processed_text, pii_matches, rejection = gate_result
             if rejection:
                 rejection.source_metadata = src_meta
+                self._add_quality_explanation(rejection)
                 result.rejected.append(rejection)
             else:
                 filter_result = self._process_stateful_gates(processed_text, raw_text, pii_matches)
                 filter_result.source_metadata = src_meta
+                self._add_quality_explanation(filter_result)
                 if filter_result.is_valid:
                     result.accepted.append(filter_result)
                 else:
@@ -626,10 +749,12 @@ class TaparashFilter:
 
             if rejection:
                 rejection.source_metadata = source_metadata
+                self._add_quality_explanation(rejection)
                 result.rejected.append(rejection)
             else:
                 filter_result = self._process_stateful_gates(processed_text, original_text, pii_matches)
                 filter_result.source_metadata = source_metadata
+                self._add_quality_explanation(filter_result)
                 if filter_result.is_valid:
                     result.accepted.append(filter_result)
                 else:
@@ -692,11 +817,13 @@ class TaparashFilter:
                 processed_text, pii_matches, rejection, src_meta = stateless_results[idx]
                 if rejection:
                     rejection.source_metadata = src_meta
+                    self._add_quality_explanation(rejection)
                     result.rejected.append(rejection)
                 else:
                     original_text = batch[idx][0]
                     filter_result = self._process_stateful_gates(processed_text, original_text, pii_matches)
                     filter_result.source_metadata = src_meta
+                    self._add_quality_explanation(filter_result)
                     if filter_result.is_valid:
                         result.accepted.append(filter_result)
                     else:

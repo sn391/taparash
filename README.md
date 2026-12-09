@@ -12,6 +12,21 @@
 
 ---
 
+## Web Dashboard
+
+Launch the interactive pipeline console with the REST server:
+
+```bash
+pip install "taparash[api]"
+taparash serve --host 127.0.0.1 --port 8000
+```
+
+Open [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard).
+
+The dashboard ships with the Python package and includes a large-corpus impact simulator plus a separate live filter demo. Simulation values are illustrative assumptions (not measured benchmarks); adjust corpus size, chunk length, data type, filter rate, and input-token price to explore scenarios. The live demo sends sample chunks only to the local Taparash API and can export a PII-safe JSON audit bundle with per-chunk hashes and decisions; it does not certify regulatory compliance.
+
+---
+
 ## Installation
 
 ```bash
@@ -79,6 +94,42 @@ Each chunk passes through gates in order. The first failure stops processing.
 
 ---
 
+## Explainable Quality Scores
+
+Every `FilterResult` includes a `quality_score` from 0 to 100 and `gate_results` in its metadata. Each enabled decision gate that actually ran contributes equally; checks skipped after an earlier rejection are marked `not_run` and do not affect the score. PII masking is reported separately and does not lower the score. Treat this as a transparent pipeline summary, not a calibrated measure of semantic quality.
+
+```python
+result = TaparashFilter(QualityConfig(enable_dlq=False)).process_single(
+    "A useful, unique document chunk for retrieval."
+)
+print(result.metadata["quality_score"])
+for gate in result.metadata["gate_results"]:
+    print(gate["name"], gate["status"], gate["detail"])
+```
+
+Batch REST responses expose ordered `quality_reports`; `/filter/single`, `/filter/demo`, and streaming results include the same per-gate explanation.
+
+---
+
+## Query Protection
+
+`QueryGuard` is a local pre-retrieval helper. It masks configured PII and blocks empty/overlong queries plus several obvious instruction-override patterns. The patterns are heuristic—not a complete prompt-injection defense—and the application must honor `is_allowed` before forwarding a query.
+
+```python
+from taparash import QueryGuard, QualityConfig
+
+guard = QueryGuard(QualityConfig(enable_pii_masking=True), max_query_length=2048)
+checked = guard.protect("Find the account for alice@example.com")
+if checked.is_allowed:
+    answer = rag_chain.invoke(checked.text)
+else:
+    print("Blocked:", checked.reason_codes)
+```
+
+The REST API provides the same check at `POST /query/protect`. Supply custom regular expressions with `QueryGuard(blocked_patterns=[...])` to replace the built-in pattern set. This deterministic guard should be combined with application-specific authorization and safety controls.
+
+---
+
 ## Key Features
 
 ### Core (always available)
@@ -91,6 +142,9 @@ Each chunk passes through gates in order. The first failure stops processing.
 - **Language Identification** — offline fastText via `langdetect` (optional)
 - **Entropy Filter** — rejects gibberish, binary payloads, corrupted OCR
 - **Dead Letter Queue** — SQLite audit log of every rejected chunk with provenance
+- **Explainable Quality Scores** — per-chunk 0–100 scores with pass/fail/skip details for active gates
+- **CI/CD Quality Gate** — `taparash check` scans text, Markdown, RST, or JSONL and returns a pipeline-friendly exit code
+- **Query Protection** — local PII masking plus configurable pattern blocking before a query reaches retrieval or generation
 
 ### Semantic (requires `sentence-transformers`)
 - Local MiniLM embeddings for vector-based dedup
@@ -357,11 +411,30 @@ TOML works without extra dependencies on Python 3.11+. YAML requires `pip instal
 
 ---
 
+## Policy Profiles
+
+Use built-in policy presets as a starting point, then override them with a config file or CLI flags:
+
+```bash
+taparash filter corpus.jsonl clean.jsonl --profile gdpr-rag
+taparash filter records.jsonl clean.jsonl --profile healthcare --config local.toml
+```
+
+Available profiles are `gdpr-rag`, `healthcare`, and `strict-enterprise`. Config-file values take precedence over profile settings; explicit CLI flags take precedence over both. Python users can use `create_policy_config("healthcare")` or inspect available presets with `list_policy_profiles()`. Profiles are configurable starting points, not legal or regulatory compliance certifications.
+
+---
+
 ## CLI
 
 ```bash
+# CI quality gate: scan a documentation directory without modifying it
+taparash check ./docs --min-length 1 --no-entropy --no-dedup --fail-on pii-hit --fail-on rejected --min-score 60
+
 # Load settings from a config file (CLI flags override file values)
 taparash filter corpus.jsonl clean.jsonl --config pipeline.toml --stats
+
+# Start with a preset; config file values and then CLI flags override it
+taparash filter corpus.jsonl clean.jsonl --profile gdpr-rag --config pipeline.toml
 
 # Filter a JSONL dataset
 taparash filter corpus.jsonl clean.jsonl --stats
@@ -399,6 +472,7 @@ Key flags for `filter`:
 | `--no-dedup` | Disable all deduplication |
 | `--no-fuzzy` | Disable MinHash dedup only |
 | `--no-entropy` | Disable gibberish filter |
+| `--profile NAME` | Start from `gdpr-rag`, `healthcare`, or `strict-enterprise` |
 | `--pii-iban` | Enable IBAN detection |
 | `--pii-eu-vat` | Enable EU VAT detection |
 | `--pii-eu-phone` | Enable EU local phone detection |
@@ -410,6 +484,17 @@ Key flags for `filter`:
 | `--rejected FILE` | Write rejected chunks (with reason) to FILE |
 | `--stats` | Print summary counts to stderr |
 | `--text-field FIELD` | JSON field containing the text (default: `text`) |
+
+`taparash check INPUT` scans one supported file or recursively scans a directory. Supported inputs: `.txt`, `.text`, `.md`, `.markdown`, `.rst`, `.jsonl`, and `.ndjson`. It never writes filtered output, disables the dead-letter queue, and exits non-zero when a selected condition is found:
+
+| Option | Effect |
+|--------|--------|
+| `--fail-on pii-hit` | Fail if any PII is detected and masked |
+| `--fail-on rejected` | Fail if any chunk is rejected |
+| `--min-score N` | Fail if any chunk scores below `N` |
+| `--min-length N` / `--max-length N` | Override the configured chunk-length limits |
+| `--json` | Emit a machine-readable summary |
+| `--config FILE` / `--profile NAME` | Apply normal configuration precedence |
 
 ---
 
@@ -458,9 +543,13 @@ taparash serve --config pipeline.toml --host 0.0.0.0 --port 8080
 |----------|--------|-------------|
 | `/health` | GET | Liveness probe |
 | `/stats` | GET | Cumulative pipeline statistics |
+| `/policy-profiles` | GET | List built-in policy presets |
 | `/filter` | POST | Filter a batch — returns `accepted[]`, `rejected[]` with reason codes |
+| `/filter/demo` | POST | Run an isolated demo batch; optional `profile` selects a policy preset |
+| `/ingest/stream` | WebSocket | Send chunks as they arrive and receive per-chunk decisions plus a final summary |
 | `/filter/single` | POST | Filter one chunk |
 | `/mask` | POST | PII masking only, no other gates |
+| `/query/protect` | POST | Mask PII and block obvious unsafe-query patterns |
 
 ```bash
 # Filter a batch
@@ -471,7 +560,14 @@ curl -X POST http://localhost:8000/filter \
 # Single chunk
 curl -X POST http://localhost:8000/filter/single \
   -d '{"text": "Clean text."}'
+
+# Protect a query before retrieval
+curl -X POST http://localhost:8000/query/protect \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Find the account for alice@example.com"}'
 ```
+
+For streaming, connect to `ws://localhost:8000/ingest/stream?profile=gdpr-rag`, send one JSON event per chunk (`{"type":"chunk","text":"..."}`), then send `{"type":"finish"}`. The server replies with a decision after each chunk and a final summary. Deduplication state is isolated to that WebSocket session. The dashboard's **Stream chunks live** action demonstrates the same flow.
 
 Programmatic use:
 ```python

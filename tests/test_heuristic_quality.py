@@ -92,6 +92,12 @@ def test_word_repetition_skips_short_text(default_filter):
     assert result.passed
 
 
+def test_character_repetition_rejects_long_runs(default_filter):
+    result = default_filter.check("x" * 80)
+    assert not result.passed
+    assert result.reason_code == "HIGH_CHARACTER_REPETITION"
+
+
 # ---------------------------------------------------------------------------
 # Combined / ordering
 # ---------------------------------------------------------------------------

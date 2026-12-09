@@ -30,6 +30,8 @@ from .core import (
 # Main components - relative imports
 from .config import QualityConfig, FilterResult, BatchResult, DocumentChunk
 from .config_io import load_config, save_config
+from .policy_profiles import create_policy_config, list_policy_profiles
+from .query_guard import QueryGuard, QueryProtectionResult
 from .pipeline import TaparashFilter
 from .dlq import DeadLetterQueue
 from .profiler import TaparashProfiler, benchmark_pipeline, compare_configurations, profile_comparison
@@ -119,6 +121,10 @@ __all__ = [
     # Config I/O
     "load_config",
     "save_config",
+    "create_policy_config",
+    "list_policy_profiles",
+    "QueryGuard",
+    "QueryProtectionResult",
     # Phase 2: DLQ & Profiling
     "DeadLetterQueue",
     "TaparashProfiler",
