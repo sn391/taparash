@@ -1,13 +1,15 @@
 """Tests for PII anonymization strategies and date/time detection (items 3-5)."""
 
 import re
-import pytest
-from taparash import PIIMasker, PIIMatch
 
+import pytest
+
+from taparash import PIIMasker, PIIMatch
 
 # ---------------------------------------------------------------------------
 # Item 3: Date/time PII detection
 # ---------------------------------------------------------------------------
+
 
 class TestDateTimePII:
     def _masker(self, **kwargs):
@@ -53,8 +55,7 @@ class TestDateTimePII:
         assert len(times) >= 1
 
     def test_dates_disabled_by_default(self):
-        m = PIIMasker(mask_emails=False, mask_phones=False,
-                      mask_credit_cards=False, mask_ssn=False)
+        m = PIIMasker(mask_emails=False, mask_phones=False, mask_credit_cards=False, mask_ssn=False)
         matches = m.detect_pii("The event is on 2024-03-15 at 14:30.")
         date_matches = [x for x in matches if x.pii_type in ("date", "time")]
         assert len(date_matches) == 0
@@ -69,6 +70,7 @@ class TestDateTimePII:
 # ---------------------------------------------------------------------------
 # Item 4: Multiple anonymization strategies
 # ---------------------------------------------------------------------------
+
 
 class TestAnonymizationStrategies:
     TEXT = "Contact us at user@example.com for help."
@@ -85,37 +87,46 @@ class TestAnonymizationStrategies:
         assert "[EMAIL]" in masked
         assert "user@example.com" not in masked
 
-    def test_hash_strategy_format(self):
-        m = PIIMasker(anonymization_strategy="hash")
-        masked, _ = m.mask(self.TEXT)
-        assert re.search(r'\[SHA:[0-9a-f]{8}\]', masked)
+    def test_hash_strategy_requires_a_strong_key(self):
+        with pytest.raises(ValueError, match="anonymization_key is required"):
+            PIIMasker(anonymization_strategy="hash")
+        with pytest.raises(ValueError, match="at least 32 bytes"):
+            PIIMasker(anonymization_strategy="hash", anonymization_key=b"short")
+
+    def test_hash_strategy_uses_full_length_keyed_hmac(self):
+        key = b"unit-test-anonymization-key-32-bytes!!"
+        masker = PIIMasker(anonymization_strategy="hash", anonymization_key=key)
+        masked, _ = masker.mask(self.TEXT)
+        assert re.search(r"\[HMAC-SHA256:[0-9a-f]{64}\]", masked)
         assert "user@example.com" not in masked
+        assert (
+            masked
+            == PIIMasker(anonymization_strategy="hash", anonymization_key=key).mask(self.TEXT)[0]
+        )
+        assert (
+            masked
+            != PIIMasker(
+                anonymization_strategy="hash",
+                anonymization_key=b"other-key-that-is-also-at-least-32-bytes",
+            ).mask(self.TEXT)[0]
+        )
 
-    def test_hash_strategy_is_deterministic(self):
-        m = PIIMasker(anonymization_strategy="hash")
-        masked1, _ = m.mask(self.TEXT)
-        masked2, _ = m.mask(self.TEXT)
-        assert masked1 == masked2
+    def test_per_entity_hash_override_requires_key(self):
+        with pytest.raises(ValueError, match="anonymization_key is required"):
+            PIIMasker(strategies={"email": "hash"})
 
-    def test_hash_different_values_produce_different_hashes(self):
-        m = PIIMasker(anonymization_strategy="hash")
-        _, m1 = m.mask("Email: a@example.com")
-        _, m2 = m.mask("Email: b@example.com")
-        hash1 = re.search(r'\[SHA:([0-9a-f]{8})\]', m.mask("Email: a@example.com")[0]).group(1)
-        hash2 = re.search(r'\[SHA:([0-9a-f]{8})\]', m.mask("Email: b@example.com")[0]).group(1)
-        assert hash1 != hash2
-
-    def test_replace_strategy_fallback_to_hash_when_no_faker(self):
-        """When faker is not installed, replace falls back to a hash token."""
-        m = PIIMasker(anonymization_strategy="replace")
-        # Temporarily break the faker import path by making it unavailable
+    def test_replace_strategy_falls_back_to_redaction_when_faker_missing(self):
+        """When Faker is unavailable, replacement must redact rather than hash."""
         import sys
+
         faker_mod = sys.modules.get("faker")
         sys.modules["faker"] = None  # type: ignore[assignment]
         try:
-            masked, _ = m.mask(self.TEXT)
+            masker = PIIMasker(anonymization_strategy="replace")
+            masked, _ = masker.mask(self.TEXT)
             assert "user@example.com" not in masked
-            # Either hash fallback or faker replacement; either way PII is gone
+            assert "[REDACTED]" in masked
+            assert "[SHA:" not in masked
         finally:
             if faker_mod is not None:
                 sys.modules["faker"] = faker_mod
@@ -153,28 +164,31 @@ class TestAnonymizationStrategies:
 # Item 5: Per-entity strategy config
 # ---------------------------------------------------------------------------
 
+
 class TestPerEntityStrategy:
     def test_per_entity_override(self):
         m = PIIMasker(
             anonymization_strategy="redact",
             strategies={"email": "tag", "ssn": "hash"},
+            anonymization_key=b"per-entity-test-key-at-least-32-bytes",
         )
         text = "Contact user@test.com  SSN: 123-45-6789"
         masked, _ = m.mask(text)
-        assert "[EMAIL]" in masked          # email → tag
-        assert re.search(r'\[SHA:[0-9a-f]{8}\]', masked)  # ssn → hash
-        assert "[REDACTED]" not in masked   # no plain redact used
+        assert "[EMAIL]" in masked  # email → tag
+        assert re.search(r"\[HMAC-SHA256:[0-9a-f]{64}\]", masked)  # ssn → hash
+        assert "[REDACTED]" not in masked  # no plain redact used
 
     def test_fallback_to_default_strategy(self):
         m = PIIMasker(
             anonymization_strategy="tag",
             strategies={"email": "hash"},
+            anonymization_key=b"per-entity-test-key-at-least-32-bytes",
             mask_ssn=True,
         )
         text = "user@test.com and SSN: 123-45-6789"
         masked, _ = m.mask(text)
-        assert re.search(r'\[SHA:[0-9a-f]{8}\]', masked)  # email → hash (override)
-        assert "[SSN]" in masked                            # ssn → tag (default)
+        assert re.search(r"\[HMAC-SHA256:[0-9a-f]{64}\]", masked)  # email → hash (override)
+        assert "[SSN]" in masked  # ssn → tag (default)
 
     def test_invalid_per_entity_strategy_raises(self):
         with pytest.raises(ValueError, match="strategies"):
@@ -204,8 +218,10 @@ class TestPerEntityStrategy:
 # Config integration: QualityConfig → pipeline
 # ---------------------------------------------------------------------------
 
+
 def test_pipeline_uses_tag_strategy():
-    from taparash import TaparashFilter, QualityConfig
+    from taparash import QualityConfig, TaparashFilter
+
     config = QualityConfig(
         enable_pii_masking=True,
         pii_mask_emails=True,
@@ -224,28 +240,29 @@ def test_pipeline_uses_tag_strategy():
 
 
 def test_pipeline_per_entity_strategy_from_config():
-    from taparash import TaparashFilter, QualityConfig
+    from taparash import QualityConfig, TaparashFilter
+
     config = QualityConfig(
         enable_pii_masking=True,
         pii_mask_emails=True,
         pii_mask_ssn=True,
         pii_anonymization_strategy="redact",
         pii_strategies={"email": "hash"},
+        pii_anonymization_key=b"pipeline-test-key-at-least-32-bytes",
         enable_exact_dedup=False,
         enable_fuzzy_dedup=False,
         enable_entropy_check=False,
         enable_dlq=False,
     )
     f = TaparashFilter(config)
-    result = f.process_single(
-        "Email admin@company.com and SSN 123-45-6789 are both PII."
-    )
-    assert re.search(r'\[SHA:[0-9a-f]{8}\]', result.text)  # email hashed
-    assert "[REDACTED]" in result.text                      # ssn redacted
+    result = f.process_single("Email admin@company.com and SSN 123-45-6789 are both PII.")
+    assert re.search(r"\[HMAC-SHA256:[0-9a-f]{64}\]", result.text)  # email hashed
+    assert "[REDACTED]" in result.text  # ssn redacted
 
 
 def test_pipeline_date_pii_opt_in():
-    from taparash import TaparashFilter, QualityConfig
+    from taparash import QualityConfig, TaparashFilter
+
     config = QualityConfig(
         enable_pii_masking=True,
         pii_mask_emails=False,
@@ -259,7 +276,5 @@ def test_pipeline_date_pii_opt_in():
         enable_dlq=False,
     )
     f = TaparashFilter(config)
-    result = f.process_single(
-        "The incident occurred on 2024-03-15 at 14:30. This needs masking."
-    )
+    result = f.process_single("The incident occurred on 2024-03-15 at 14:30. This needs masking.")
     assert "2024-03-15" not in result.text

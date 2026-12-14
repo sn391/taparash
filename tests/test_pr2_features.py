@@ -1,6 +1,6 @@
 """Test script for PR2 features: DLQ and Semantic Deduplication."""
 
-from taparash import TaparashFilter, QualityConfig, DeadLetterQueue
+from taparash import DeadLetterQueue, QualityConfig, TaparashFilter
 
 
 def test_dlq_basic():
@@ -138,7 +138,7 @@ def test_semantic_dedup_with_model():
         print(f"\nRejected: {len(results.rejected)}")
         for i, r in enumerate(results.rejected, 1):
             print(f"  {i}. [{r.reason_code}] {r.text[:60]}...")
-            if 'similarity_score' in r.metadata:
+            if "similarity_score" in r.metadata:
                 print(f"      Similarity: {r.metadata['similarity_score']:.3f}")
 
         app.print_stats()
@@ -151,12 +151,13 @@ def test_semantic_dedup_with_model():
     print("=" * 70)
 
 
-def test_dlq_export():
-    """Test DLQ export functionality."""
+def test_dlq_export(tmp_path, monkeypatch):
+    """Test DLQ export functionality without touching repository artifacts."""
     print("\n\n" + "=" * 70)
     print("TEST 5: DLQ Export")
     print("=" * 70)
 
+    monkeypatch.chdir(tmp_path)
     dlq = DeadLetterQueue("test_dlq.db")
 
     output_file = "dlq_export.json"
@@ -175,7 +176,12 @@ def cleanup():
     import os
 
     print("\n\nCleaning up test files...")
-    for file in ["test_dlq.db", "test_dlq_semantic.db", "dlq_export.json", "dlq_length_issues.json"]:
+    for file in [
+        "test_dlq.db",
+        "test_dlq_semantic.db",
+        "dlq_export.json",
+        "dlq_length_issues.json",
+    ]:
         if os.path.exists(file):
             os.remove(file)
             print(f"  Removed {file}")

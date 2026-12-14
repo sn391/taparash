@@ -208,7 +208,7 @@ pip install black isort flake8 mypy bandit pytest-cov
 pytest tests/ -v
 
 # With coverage
-pytest tests/ --cov=taparash_pkg --cov-report=html
+pytest tests/ --cov=src/taparash --cov-report=html
 
 # Gate a documentation corpus; exits non-zero on any selected finding
 taparash check ./docs --min-length 1 --no-entropy --no-dedup --fail-on pii-hit --fail-on rejected --min-score 60
@@ -227,19 +227,19 @@ Use `--json` to emit a machine-readable summary, `--config` or `--profile` to ch
 
 ```bash
 # Format code
-black taparash_pkg/ tests/
+black src/taparash/ tests/
 
 # Sort imports
-isort taparash_pkg/ tests/
+isort src/taparash/ tests/
 
 # Lint code
-flake8 taparash_pkg/ tests/ --max-line-length=100
+flake8 src/taparash/ tests/ --max-line-length=100
 
 # Type check
-mypy taparash_pkg/ --ignore-missing-imports
+mypy src/taparash/ --ignore-missing-imports
 
 # Security scan
-bandit -r taparash_pkg/
+bandit -r src/taparash/
 ```
 
 ### Build Package
@@ -280,13 +280,13 @@ twine check dist/*
 **Black formatting issues:**
 ```bash
 # Fix automatically
-black taparash_pkg/ tests/
+black src/taparash/ tests/
 ```
 
 **isort import issues:**
 ```bash
 # Fix automatically
-isort taparash_pkg/ tests/
+isort src/taparash/ tests/
 ```
 
 **flake8 issues:**
@@ -373,9 +373,9 @@ Configure at: https://github.com/settings/notifications
 ### Before Committing
 
 1. ✅ Run tests locally: `pytest tests/`
-2. ✅ Format code: `black taparash_pkg/ tests/`
-3. ✅ Sort imports: `isort taparash_pkg/ tests/`
-4. ✅ Check linting: `flake8 taparash_pkg/ tests/`
+2. ✅ Format code: `black src/taparash/ tests/`
+3. ✅ Sort imports: `isort src/taparash/ tests/`
+4. ✅ Check linting: `flake8 src/taparash/ tests/`
 
 ### Creating Pull Requests
 

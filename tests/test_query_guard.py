@@ -1,17 +1,17 @@
 import pytest
 
-from taparash import QueryGuard, QualityConfig
+from taparash import QualityConfig, QueryGuard
 
 
-def test_query_guard_masks_pii_without_blocking_safe_query():
+def test_query_guard_marks_unmatched_query_for_review_and_masks_pii():
     guard = QueryGuard(QualityConfig(enable_pii_masking=True))
 
     result = guard.protect("Please contact alice@example.com about my account.")
 
-    assert result.is_allowed is True
+    assert result.is_allowed is False
     assert "alice@example.com" not in result.text
     assert result.pii_masked_count == 1
-    assert result.reason_codes == []
+    assert result.reason_codes == ["QUERY_REVIEW_REQUIRED"]
 
 
 def test_query_guard_blocks_injection_pattern_and_still_masks_pii():

@@ -2,12 +2,15 @@
 
 import os
 import tempfile
+
 import pytest
-from taparash import load_config, save_config, QualityConfig
+
+from taparash import QualityConfig, load_config, save_config
 
 # Check if PyYAML is available
 try:
     import yaml  # noqa: F401
+
     yaml_available = True
 except ImportError:
     yaml_available = False
@@ -17,10 +20,9 @@ except ImportError:
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def write_tmp(content: str, suffix: str) -> str:
-    f = tempfile.NamedTemporaryFile(
-        mode="w", suffix=suffix, delete=False, encoding="utf-8"
-    )
+    f = tempfile.NamedTemporaryFile(mode="w", suffix=suffix, delete=False, encoding="utf-8")
     f.write(content)
     f.close()
     return f.name
@@ -37,10 +39,11 @@ def tmp_path(suffix: str) -> str:
 # TOML loading
 # ---------------------------------------------------------------------------
 
+
 class TestLoadTOML:
     def test_basic_toml(self):
         path = write_tmp(
-            'min_chunk_length = 10\nmax_chunk_length = 500\nenable_dlq = false\n',
+            "min_chunk_length = 10\nmax_chunk_length = 500\nenable_dlq = false\n",
             ".toml",
         )
         try:
@@ -71,9 +74,7 @@ class TestLoadTOML:
             os.unlink(path)
 
     def test_toml_boolean_fields(self):
-        path = write_tmp(
-            "enable_pii_masking = false\npii_mask_iban = true\n", ".toml"
-        )
+        path = write_tmp("enable_pii_masking = false\npii_mask_iban = true\n", ".toml")
         try:
             cfg = load_config(path)
             assert cfg.enable_pii_masking is False
@@ -112,6 +113,7 @@ class TestLoadTOML:
 # YAML loading (requires pyyaml)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.skipif(not yaml_available, reason="PyYAML not installed")
 class TestLoadYAML:
     def test_basic_yaml(self):
@@ -136,9 +138,7 @@ class TestLoadYAML:
             os.unlink(path)
 
     def test_yaml_boolean_fields(self):
-        path = write_tmp(
-            "enable_fuzzy_dedup: false\npii_mask_eu_vat: true\n", ".yaml"
-        )
+        path = write_tmp("enable_fuzzy_dedup: false\npii_mask_eu_vat: true\n", ".yaml")
         try:
             cfg = load_config(path)
             assert cfg.enable_fuzzy_dedup is False
@@ -165,8 +165,24 @@ class TestLoadYAML:
 
 
 # ---------------------------------------------------------------------------
+# Bounded config parsing
+# ---------------------------------------------------------------------------
+
+
+def test_config_rejects_oversized_yaml_and_toml(tmp_path):
+    from taparash.config_io import _MAX_CONFIG_BYTES, load_config_values
+
+    for suffix in (".yaml", ".toml"):
+        path = tmp_path / f"oversized{suffix}"
+        path.write_bytes(b"x" * (_MAX_CONFIG_BYTES + 1))
+        with pytest.raises(ValueError, match="1 MiB limit"):
+            load_config_values(path)
+
+
+# ---------------------------------------------------------------------------
 # Unsupported format
 # ---------------------------------------------------------------------------
+
 
 def test_unsupported_extension_raises():
     with pytest.raises(ValueError, match="Unsupported config format"):
@@ -181,6 +197,7 @@ def test_missing_file_raises():
 # ---------------------------------------------------------------------------
 # save_config — TOML round-trip
 # ---------------------------------------------------------------------------
+
 
 class TestSaveTOML:
     def test_round_trip_toml(self):
@@ -218,6 +235,7 @@ class TestSaveTOML:
 # save_config — YAML round-trip (requires pyyaml)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.skipif(not yaml_available, reason="PyYAML not installed")
 class TestSaveYAML:
     def test_round_trip_yaml(self):
@@ -244,9 +262,12 @@ class TestSaveYAML:
 # CLI --config flag
 # ---------------------------------------------------------------------------
 
+
 class TestCLIConfigFlag:
     def test_cli_loads_config_file(self):
-        import io, json
+        import io
+        import json
+
         from taparash.cli import main
 
         cfg_path = write_tmp("min_chunk_length = 1\nenable_dlq = false\n", ".toml")
@@ -258,6 +279,7 @@ class TestCLIConfigFlag:
             __import__("sys").argv,
         )
         import sys
+
         sys.stdin = io.StringIO(stdin_text)
         out = io.StringIO()
         sys.stdout = out
@@ -280,7 +302,9 @@ class TestCLIConfigFlag:
         assert len(lines) == 1
 
     def test_cli_flag_overrides_config_file(self):
-        import io, json
+        import io
+        import json
+
         from taparash.cli import main
 
         # Config file sets min=1 (would accept short text)
@@ -288,6 +312,7 @@ class TestCLIConfigFlag:
         stdin_text = json.dumps({"text": "ok"}) + "\n"
 
         import sys
+
         old_stdin, old_stdout, old_argv = sys.stdin, sys.stdout, sys.argv
         sys.stdin = io.StringIO(stdin_text)
         out = io.StringIO()

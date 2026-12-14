@@ -4,22 +4,27 @@ include pyproject.toml
 include MANIFEST.in
 
 # Documentation
-include CLAUDE.md
-include taparash.md
+recursive-include docs *.md
+include CONTRIBUTING.md
 
-# Core module documentation
-include core/README_DEDUPLICATION.md
+# Examples and utility scripts
+recursive-include examples *.py
+recursive-include scripts *.py
 
-# Examples
-include example_usage.py
-include demo_deduplication.py
+# Package data
+recursive-include src/taparash/dashboard *.html *.css *.js
 
-# Tests
-recursive-include tests *.py
+# Tests (kept out of built distributions on purpose; CI runs from the repo)
+# recursive-include tests *.py
 
-# Exclude
+# Exclude caches and local artifacts
 global-exclude __pycache__
 global-exclude *.py[co]
 global-exclude .DS_Store
 global-exclude *.so
 global-exclude *.db
+prune benchmarks/results
+prune build
+prune dist
+prune tests
+prune .axet-code

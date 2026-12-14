@@ -77,3 +77,6 @@ Thumbs.db
 *.db
 *.sqlite
 *.log
+
+# graphify-axet
+.graphify/

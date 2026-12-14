@@ -178,13 +178,15 @@ def test_metrics_update_across_scrapes():
 # ---------------------------------------------------------------------------
 
 @skip_no_prom
-def test_server_metrics_endpoint():
+def test_server_metrics_endpoint(monkeypatch):
     from fastapi.testclient import TestClient
     from taparash.server import create_app
     from taparash import QualityConfig
 
+    token = "test-only-token-with-at-least-32-characters"
+    monkeypatch.setenv("TAPARASH_API_TOKEN", token)
     app = create_app(QualityConfig(enable_pii_masking=False, enable_dlq=False))
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         # Process something so there are non-zero stats
         client.post("/filter", json={"texts": [
             "A valid text chunk processed before Prometheus scrape."
@@ -198,13 +200,15 @@ def test_server_metrics_endpoint():
 
 
 @skip_no_prom
-def test_server_metrics_content_type():
+def test_server_metrics_content_type(monkeypatch):
     from fastapi.testclient import TestClient
     from taparash.server import create_app
     from taparash import QualityConfig
 
+    token = "test-only-token-with-at-least-32-characters"
+    monkeypatch.setenv("TAPARASH_API_TOKEN", token)
     app = create_app(QualityConfig(enable_dlq=False))
-    with TestClient(app) as client:
+    with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
         r = client.get("/metrics")
 
     assert "text/plain" in r.headers["content-type"]

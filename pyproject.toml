@@ -13,7 +13,8 @@ authors = [
 maintainers = [
     {name = "Semko Kremashani", email = "sn391@github.com"}
 ]
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 keywords = [
     "data-quality",
@@ -31,7 +32,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
@@ -109,6 +109,10 @@ all = [
     "llama-index-core>=0.10.0",
     "langdetect>=1.0.9",
     "faker>=18.0.0",
+    "fastapi>=0.100.0",
+    "uvicorn>=0.20.0",
+    "prometheus-client>=0.16.0",
+    "pyyaml>=5.0",
 ]
 
 [project.scripts]
@@ -122,12 +126,11 @@ Documentation = "https://github.com/sn391/taparash#readme"
 Changelog = "https://github.com/sn391/taparash/releases"
 
 [tool.setuptools]
-# Explicitly declare package mapping
-packages = ["taparash", "taparash.core", "taparash.engines", "taparash.connectors", "taparash.backends", "taparash.integrations"]
+package-dir = {"" = "src"}
 
-[tool.setuptools.package-dir]
-# Map taparash_pkg directory to taparash package name
-taparash = "taparash_pkg"
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["taparash*"]
 
 [tool.setuptools.package-data]
 taparash = ["py.typed", "dashboard/*.html", "dashboard/*.css", "dashboard/*.js"]
@@ -152,8 +155,11 @@ profile = "black"
 line_length = 100
 multi_line_output = 3
 
+[tool.ruff]
+line-length = 100
+
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
@@ -163,6 +169,8 @@ no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 warn_no_return = true
+explicit_package_bases = true
+files = ["src/taparash"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

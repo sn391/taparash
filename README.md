@@ -8,44 +8,112 @@
 
 > **Air-Gapped, Zero-LLM Data Quality & Compliance Gateway for RAG Systems**
 
-100% offline data quality filtering with PII masking, deduplication, and semantic analysis. No internet. No LLMs. No GPU required.
+Taparash is a high-performance, 100% offline data quality and compliance gateway for cleaning, deduplicating, masking, validating, and screening text before it enters vector databases or Retrieval-Augmented Generation (RAG) pipelines. It is designed for privacy-first environments that want deterministic filtering, local-only execution, and no dependency on external LLM APIs.
+
+Named after **Tepe Rash (تپه رش)** — “Black Hill” in Kurdish — the project emphasizes local control, operational resilience, and data sovereignty.
 
 ---
 
-## Web Dashboard
+## What Taparash does
+
+Taparash combines deterministic text-quality controls with optional local ML components:
+
+- **PII masking and anonymization** for emails, phones, SSNs, credit cards, dates/times, and optional European identifiers
+- **Exact and fuzzy deduplication** using SHA-256 and MinHash/LSH
+- **Entropy and heuristic quality filtering** for gibberish, malformed content, and low-quality text
+- **Optional language filtering**
+- **Optional semantic deduplication** using local embeddings
+- **Optional contradiction detection** using local NLI models
+- **Dead-letter queue (DLQ)** for auditing rejected chunks
+- **REST API, dashboard, CLI, metrics, and integrations** for operational use
+
+It is meant to be a preprocessing and governance layer, not a general chatbot or hosted AI platform.
+
+---
+
+## High-level architecture
+
+```mermaid
+flowchart TD
+    A[Raw Data Chunks / Ingestion] --> B[Taparash Gateway]
+
+    subgraph Taparash [Taparash Processing Core - 100% Local]
+        B --> C{Deterministic Layer}
+        C -->|Check 1| C1[Length & PII Masking]
+        C -->|Check 2| C2[Shannon Entropy Check]
+        C -->|Check 3| C3[SHA-256 & MinHash Exact/Fuzzy Deduplication]
+
+        C1 & C2 & C3 -->|Passed| D{Semantic & NLI Layer}
+        D -->|Step 1| D1[Local Embeddings - all-MiniLM-L6-v2]
+        D -->|Step 2| D2[Local Cross-Encoder - Contradiction Score]
+    end
+
+    D1 & D2 -->|Valid Chunk| E[Clean Vector DB / RAG Context Window]
+    C1 & C2 & C3 & D2 -->|Rejected Chunk| F[Dead Letter Queue + Audit Log]
+```
+
+---
+
+## Web dashboard
 
 Launch the interactive pipeline console with the REST server:
 
 ```bash
 pip install "taparash[api]"
+# Generate and store a random token (at least 32 characters) in your secret manager.
+export TAPARASH_API_TOKEN="replace-with-a-secret-random-token-of-at-least-32-chars"
 taparash serve --host 127.0.0.1 --port 8000
 ```
 
+The server refuses to start without `TAPARASH_API_TOKEN`. Send it as `Authorization: Bearer <token>` to API routes; `/health` is public for liveness checks. The bundled dashboard asks for the token once, then exchanges it for a signed, short-lived HttpOnly, Secure, SameSite=Strict browser session cookie. The API token itself is not stored in the cookie. HTTPS is required for browser session authentication.
+
 Open [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard).
 
-The dashboard ships with the Python package and includes a large-corpus impact simulator plus a separate live filter demo. Simulation values are illustrative assumptions (not measured benchmarks); adjust corpus size, chunk length, data type, filter rate, and input-token price to explore scenarios. The live demo sends sample chunks only to the local Taparash API and can export a PII-safe JSON audit bundle with per-chunk hashes and decisions; it does not certify regulatory compliance.
+The dashboard ships with the Python package and includes a large-corpus impact simulator plus a live filter demo. Simulation values are illustrative assumptions, not measured benchmarks.
 
 ---
 
 ## Installation
 
+### Main install profiles
+
 ```bash
 pip install taparash                   # core only
 pip install taparash[semantic]         # + semantic dedup & contradiction detection
 pip install taparash[connectors]       # + PDF / HTML document loaders
-pip install taparash[langid]           # + language identification (fastText)
+pip install taparash[langid]           # + language identification
 pip install taparash[anonymizer]       # + Faker for realistic PII replacement
 pip install taparash[distributed]      # + Ray-based distributed processing
-pip install taparash[langchain]        # + LangChain BaseDocumentTransformer
-pip install taparash[llamaindex]       # + LlamaIndex BaseNodePostprocessor
+pip install taparash[langchain]        # + LangChain integration
+pip install taparash[llamaindex]       # + LlamaIndex integration
 pip install taparash[api]              # + FastAPI REST server
 pip install taparash[metrics]          # + Prometheus metrics exporter
 pip install taparash[all]              # everything
 ```
 
+### Minimum operational install sets
+
+Core API only:
+
+```bash
+pip install "taparash[api]"
+```
+
+API with metrics:
+
+```bash
+pip install "taparash[api,metrics]"
+```
+
+API with connectors:
+
+```bash
+pip install "taparash[api,connectors]"
+```
+
 ---
 
-## Quick Start
+## Quick start
 
 ```python
 from taparash import TaparashFilter, QualityConfig
@@ -70,9 +138,38 @@ print(results.summary())
 # Processed: 4 | Accepted: 1 | Rejected: 3
 ```
 
+Alternative example with contradiction detection enabled:
+
+```python
+from taparash import TaparashFilter, QualityConfig
+
+config = QualityConfig(
+    min_chunk_length=20,
+    max_chunk_length=2000,
+    entropy_threshold=4.2,
+    dedup_threshold=0.88,
+    check_contradictions=True,
+    enable_pii_masking=True,
+)
+
+app = TaparashFilter(config=config)
+chunks = [
+    "The quarterly revenue for Q3 grew by 15% reaching 4.2M EUR.",
+    "The quarterly revenue for Q3 grew by 15% reaching 4.2M EUR.",
+    "Q3 revenue dropped by 50% causing major losses.",
+    "a8f9#$s82kjsdf092348572390485723904857239048572390485",
+]
+
+results = app.process_batch(chunks)
+print(f"Clean Chunks Accepted: {len(results.accepted)}")
+print(f"Rejected Chunks: {len(results.rejected)}")
+for item in results.rejected:
+    print(f"Text: '{item.text}' | Reason: {item.reason_code}")
+```
+
 ---
 
-## Pipeline Gates
+## Pipeline gates
 
 Each chunk passes through gates in order. The first failure stops processing.
 
@@ -88,15 +185,44 @@ Each chunk passes through gates in order. The first failure stops processing.
 | 8 | Semantic dedup (MiniLM) | `SEMANTIC_DUPLICATE` |
 | 9 | Contradiction detection (NLI) | `CONTRADICTION` |
 
-**Gates 4–5 (Heuristic quality & Language ID):** Optional, disabled by default. No extra dependencies for heuristic quality; language identification requires `pip install taparash[langid]`.
+**Gates 4–5:** optional, disabled by default.
 
-**Gates 8–9 (Semantic):** Require `pip install taparash[semantic]`.
+**Gates 8–9:** require `pip install taparash[semantic]`.
 
 ---
 
-## Explainable Quality Scores
+## Key features
 
-Every `FilterResult` includes a `quality_score` from 0 to 100 and `gate_results` in its metadata. Each enabled decision gate that actually ran contributes equally; checks skipped after an earlier rejection are marked `not_run` and do not affect the score. PII masking is reported separately and does not lower the score. Treat this as a transparent pipeline summary, not a calibrated measure of semantic quality.
+### Core
+- **PII Masking** — regex-based; emails, phones, credit cards (Luhn-validated), SSNs, IPs, dates, times
+- **PII Anonymization Strategies** — `redact`, `hash`, `replace`, `tag`
+- **European PII** (opt-in) — IBAN, EU VAT, UK/FR/DE phone formats
+- **Extensible PII** — plug in custom detectors via the `PIIDetector` protocol
+- **Exact + Fuzzy Dedup** — SHA-256 hash and MinHash LSH
+- **Heuristic Quality Filter** — Gopher/C4-inspired rules
+- **Language Identification** — optional offline language gating
+- **Entropy Filter** — rejects gibberish, binary payloads, and corrupted OCR
+- **Dead Letter Queue** — SQLite audit log of rejected chunks
+- **Explainable Quality Scores** — per-chunk score plus per-gate details
+- **CI/CD Quality Gate** — `taparash check` for corpus and docs screening
+- **Query Protection** — local PII masking and heuristic query blocking before retrieval/generation
+
+### Semantic
+Requires `sentence-transformers`:
+- local MiniLM embeddings for vector-based dedup
+- local Cross-Encoder NLI for contradiction detection
+
+### Document connectors
+Requires `taparash[connectors]`:
+- `load_pdf(path)` → `List[DocumentChunk]`
+- `load_html(source)` → `List[DocumentChunk]`
+- `DocumentChunk` preserves provenance metadata such as `source_file`, `page_num`, `heading`, and `is_table`
+
+---
+
+## Explainable quality scores
+
+Every `FilterResult` includes a `quality_score` from 0 to 100 and `gate_results` in metadata. Only enabled gates that actually ran affect the score; skipped gates are marked `not_run`. PII masking is reported separately and does not lower the score.
 
 ```python
 result = TaparashFilter(QualityConfig(enable_dlq=False)).process_single(
@@ -111,9 +237,9 @@ Batch REST responses expose ordered `quality_reports`; `/filter/single`, `/filte
 
 ---
 
-## Query Protection
+## Query protection
 
-`QueryGuard` is a local pre-retrieval helper. It masks configured PII and blocks empty/overlong queries plus several obvious instruction-override patterns. The patterns are heuristic—not a complete prompt-injection defense—and the application must honor `is_allowed` before forwarding a query.
+`QueryGuard` is a local pre-retrieval heuristic, not a complete prompt-injection detector. It masks configured PII and blocks empty or overlong queries plus known instruction-override patterns. Because a non-match is not evidence of safety, `is_allowed` is currently always false with `QUERY_REVIEW_REQUIRED` unless a stronger blocking reason already applies.
 
 ```python
 from taparash import QueryGuard, QualityConfig
@@ -122,65 +248,39 @@ guard = QueryGuard(QualityConfig(enable_pii_masking=True), max_query_length=2048
 checked = guard.protect("Find the account for alice@example.com")
 if checked.is_allowed:
     answer = rag_chain.invoke(checked.text)
+elif "QUERY_REVIEW_REQUIRED" in checked.reason_codes:
+    print("Requires application-specific review:", checked.reason_codes)
 else:
     print("Blocked:", checked.reason_codes)
 ```
 
-The REST API provides the same check at `POST /query/protect`. Supply custom regular expressions with `QueryGuard(blocked_patterns=[...])` to replace the built-in pattern set. This deterministic guard should be combined with application-specific authorization and safety controls.
+The REST API provides the same check at `POST /query/protect`.
 
 ---
 
-## Key Features
+## Async API
 
-### Core (always available)
-- **PII Masking** — regex-based; emails, phones, credit cards (Luhn-validated), SSNs, IPs, dates, times
-- **PII Anonymization Strategies** — `"redact"` (default), `"hash"` (SHA-256 prefix), `"replace"` (realistic Faker data), or `"tag"` (label type). Per-entity overrides: `strategies={"email": "hash", "phone": "replace"}`
-- **European PII** (opt-in) — IBAN (ISO 13616), EU VAT (27 member states + UK), local phone formats (UK/FR/DE)
-- **Extensible PII** — plug in any custom detector via `PIIDetector` protocol
-- **Exact + Fuzzy Dedup** — SHA-256 hash and MinHash LSH
-- **Heuristic Quality Filter** — Gopher/C4 rules: line-length ratio, symbol density, word repetition, and long repeated-character runs
-- **Language Identification** — offline fastText via `langdetect` (optional)
-- **Entropy Filter** — rejects gibberish, binary payloads, corrupted OCR
-- **Dead Letter Queue** — SQLite audit log of every rejected chunk with provenance
-- **Explainable Quality Scores** — per-chunk 0–100 scores with pass/fail/skip details for active gates
-- **CI/CD Quality Gate** — `taparash check` scans text, Markdown, RST, or JSONL and returns a pipeline-friendly exit code
-- **Query Protection** — local PII masking plus configurable pattern blocking before a query reaches retrieval or generation
-
-### Semantic (requires `sentence-transformers`)
-- Local MiniLM embeddings for vector-based dedup
-- Local Cross-Encoder NLI for contradiction detection
-
-### Document Connectors (requires `taparash[connectors]`)
-- `load_pdf(path)` → `List[DocumentChunk]` (heading detection, table metadata)
-- `load_html(source)` → `List[DocumentChunk]` (trafilatura + BeautifulSoup fallback)
-- `DocumentChunk` carries `source_file`, `page_num`, `heading`, `is_table` metadata through the pipeline
-
-### Async API
-
-Both `process_single` and `process_batch` have async equivalents — safe to use in FastAPI handlers, async LangChain chains, or any other `async`/`await` context:
+Both `process_single` and `process_batch` have async equivalents:
 
 ```python
 import asyncio
 from taparash import TaparashFilter, QualityConfig
 
 f = TaparashFilter(QualityConfig())
-
-# Single chunk
 result = await f.aprocess_single(text)
-
-# Batch
 batch = await f.aprocess_batch(texts)
-
-# Fan out multiple batches concurrently
 results = await asyncio.gather(
     f.aprocess_batch(batch_a),
     f.aprocess_batch(batch_b),
 )
 ```
 
-Dedup state is shared and thread-safe — concurrent calls accumulate into the same dedup index correctly.
+Dedup state is shared and thread-safe across concurrent calls.
 
-### Observability
+---
+
+## Observability
+
 ```python
 from taparash import QualityConfig, TaparashFilter
 
@@ -190,10 +290,28 @@ config = QualityConfig(
 )
 f = TaparashFilter(config)
 f.process_batch(chunks)
-# → {"total": 100, "accepted": 83, "pii_hits": 12, "wall_time_ms": 41.3, ...}
 ```
 
-### Distributed Processing (requires `ray`)
+If installed with `taparash[metrics]`, scrape `/metrics` and monitor:
+- total processed chunks
+- acceptance and rejection counts
+- PII hit counts
+- wall-clock processing time
+- rejection reasons by category
+
+Suggested alerts:
+- sustained API unavailability
+- sudden rejection-rate spikes
+- sudden PII-hit spikes
+- DLQ growth above thresholds
+- repeated dependency audit or security failures
+
+---
+
+## Distributed processing
+
+Requires `ray`:
+
 ```python
 from taparash.backends import RayBackend
 from taparash import TaparashFilter, QualityConfig
@@ -201,99 +319,86 @@ from taparash import TaparashFilter, QualityConfig
 backend = RayBackend(num_cpus=8, shard_size=200)
 f = TaparashFilter(QualityConfig(enable_dlq=False), backend=backend)
 results = f.process_batch(large_chunk_list)
-# Stateless gates fan out across Ray workers; dedup runs locally on coordinator
 ```
+
+Stateless gates fan out across Ray workers; dedup remains coordinated locally.
 
 ---
 
-## Configuration Reference
+## Configuration reference
 
 ```python
 QualityConfig(
-    # Length
     min_chunk_length=20,
     max_chunk_length=2000,
-
-    # Entropy
     entropy_threshold=4.2,
     enable_entropy_check=True,
 
-    # Deduplication
     enable_exact_dedup=True,
     enable_fuzzy_dedup=True,
-    dedup_threshold=0.88,          # Jaccard similarity (0–1)
+    dedup_threshold=0.88,
     fuzzy_num_perm=128,
     use_word_shingles=True,
 
-    # PII
     enable_pii_masking=True,
     pii_mask_emails=True,
     pii_mask_phones=True,
     pii_mask_credit_cards=True,
     pii_mask_ssn=True,
-    pii_mask_dates=False,                          # ISO dates, DD/MM/YYYY, times
+    pii_mask_dates=False,
     pii_replacement_token="[REDACTED]",
-    pii_anonymization_strategy="redact",           # "redact" | "hash" | "replace" | "tag"
-    pii_strategies={},                             # per-entity overrides, e.g. {"email": "hash"}
-    # European PII (opt-in)
-    pii_mask_iban=False,        # IBAN with ISO 13616 mod-97 checksum validation
-    pii_mask_eu_vat=False,      # EU VAT numbers for all 27 member states + UK
-    pii_mask_eu_phone=False,    # UK/FR/DE local phone formats (no +CC prefix)
+    pii_anonymization_strategy="redact",
+    pii_strategies={},
+    pii_mask_iban=False,
+    pii_mask_eu_vat=False,
+    pii_mask_eu_phone=False,
 
-    # Heuristic quality (Gopher/C4 rules; opt-in)
     enable_heuristic_quality=False,
     heuristic_max_line_length=1000,
-    heuristic_max_line_length_ratio=0.3,           # max % of lines exceeding max_line_length
-    heuristic_max_symbol_density=0.1,              # max % of non-alphanumeric characters
-    heuristic_max_word_repetition_ratio=0.5,       # max % of duplicate word tokens
+    heuristic_max_line_length_ratio=0.3,
+    heuristic_max_symbol_density=0.1,
+    heuristic_max_word_repetition_ratio=0.5,
 
-    # Language identification (requires taparash[langid]; opt-in)
     enable_language_filter=False,
-    allowed_languages=["en"],                      # ISO 639-1 codes
+    allowed_languages=["en"],
 
-    # Semantic (requires taparash[semantic])
     enable_semantic_dedup=False,
     semantic_threshold=0.90,
     check_contradictions=False,
     contradiction_threshold=0.7,
 
-    # Processing
     batch_size=100,
     parallel_workers=4,
-    distributed_backend=None,      # "ray" when using RayBackend
+    distributed_backend=None,
 
-    # Audit
     enable_dlq=True,
-    dlq_path=None,                 # default: ./taparash_dlq.db
-
-    # Observability
-    metrics_callback=None,         # Callable[[PipelineMetrics], None]
+    dlq_path=None,
+    metrics_callback=None,
 )
 ```
 
 ---
 
-## PII Anonymization Strategies
-
-Four strategies are available for replacing detected PII:
+## PII anonymization strategies
 
 | Strategy | Example Output | Deterministic | Notes |
 |----------|---|---|---|
-| `"redact"` | `[REDACTED]` | ✓ | Default; simple masking. |
-| `"hash"` | `[SHA:3a7f9c2e]` | ✓ | SHA-256 prefix (8 hex chars). Good for audit trails / pseudonymization. |
-| `"replace"` | `user123@mail.com` | ✗ | Realistic fake data via Faker. Requires `pip install taparash[anonymizer]`. Falls back to hash if Faker unavailable. |
-| `"tag"` | `[EMAIL]` | ✓ | Replace with PII type label. Useful for downstream analysis. |
+| `redact` | `[REDACTED]` | ✓ | Default simple masking |
+| `hash` | `[SHA:3a7f9c2e]` | ✓ | Good for audit trails / pseudonymization |
+| `replace` | `user123@mail.com` | ✗ | Uses Faker; falls back to hash if unavailable |
+| `tag` | `[EMAIL]` | ✓ | Replaces with entity label |
 
-**Global strategy:**
+Global strategy example:
+
 ```python
 from taparash import PIIMasker
 
 masker = PIIMasker(anonymization_strategy="hash")
 masked, _ = masker.mask("Contact admin@company.com")
-# → "Contact [SHA:7f8a9e2c]"
 ```
 
-**Per-entity overrides:**
+Per-entity override example:
+
 ```python
 from taparash import TaparashFilter, QualityConfig
 
@@ -301,36 +406,32 @@ config = QualityConfig(
     pii_anonymization_strategy="redact",
     pii_strategies={"email": "hash", "phone": "replace", "ssn": "tag"},
 )
-# Emails → hash, phones → Faker replacement, SSNs → [SSN], everything else → [REDACTED]
 ```
 
 ---
 
-## Heuristic Quality Rules
+## Heuristic quality rules
 
-Three Gopher/C4–style heuristic checks (all optional, disabled by default):
+Three optional Gopher/C4-style heuristic checks are available:
 
 ```python
 from taparash import TaparashFilter, QualityConfig
 
 config = QualityConfig(
     enable_heuristic_quality=True,
-    heuristic_max_line_length=1000,            # chars above which a line is "too long"
-    heuristic_max_line_length_ratio=0.3,       # reject if >30% of lines are too long
-    heuristic_max_symbol_density=0.1,          # reject if >10% non-alphanumeric chars
-    heuristic_max_word_repetition_ratio=0.5,   # reject if >50% words are duplicates
+    heuristic_max_line_length=1000,
+    heuristic_max_line_length_ratio=0.3,
+    heuristic_max_symbol_density=0.1,
+    heuristic_max_word_repetition_ratio=0.5,
 )
 
 f = TaparashFilter(config)
 result = f.process_single("click click click buy now buy now")
-# → rejected with reason_code="HIGH_WORD_REPETITION"
 ```
 
 ---
 
-## Language Identification
-
-Filter text by detected language (optional; requires `pip install taparash[langid]`):
+## Language identification
 
 ```python
 from taparash import TaparashFilter, QualityConfig
@@ -341,18 +442,13 @@ config = QualityConfig(
 )
 
 f = TaparashFilter(config)
-result = f.process_single("Bonjour le monde")
-# → accepted (French is in allowed list)
-
-result = f.process_single("你好世界")
-# → rejected with reason_code="LANGUAGE_NOT_ALLOWED"
 ```
 
-The language filter gracefully degrades if `langdetect` is not installed — chunks pass through without language checks. This ensures the pipeline never breaks on a missing optional dependency.
+If `langdetect` is not installed, the language filter degrades gracefully and lets content pass through.
 
 ---
 
-## Extensible PII Detection
+## Extensible PII detection
 
 ```python
 from taparash import PIIMasker, PIIMatch
@@ -374,373 +470,371 @@ masker.register_detector(SpacyNERDetector(spacy.load("en_core_web_sm")))
 
 ---
 
-## Config Files
+## Deduplication module details
 
-Config can be stored in `.yaml`/`.yml` or `.toml` — no Python required.
+Taparash includes both exact and fuzzy deduplication.
 
-**`pipeline.toml`**
-```toml
-min_chunk_length = 20
-max_chunk_length = 2000
-entropy_threshold = 4.5
-enable_fuzzy_dedup = false
-pii_mask_iban = true
-pii_mask_eu_vat = true
-enable_dlq = false
-```
+### Exact deduplication
+- SHA256 cryptographic hashing
+- O(n) time complexity
+- exact-match accuracy
+- duplicate group tracking
 
-**`pipeline.yaml`**
-```yaml
-min_chunk_length: 20
-entropy_threshold: 4.5
-enable_pii_masking: true
-pii_mask_iban: true
-enable_dlq: false
-```
+### Fuzzy deduplication
+- MinHash with locality-sensitive hashing
+- Jaccard-style similarity approximation
+- configurable threshold
+- character or word shingles
+- deterministic behavior with seed support
+
+Quick start:
 
 ```python
-from taparash import load_config, save_config
+from taparash.core import deduplicate_exact, deduplicate_fuzzy
 
-config = load_config("pipeline.yaml")   # or .toml
-f = TaparashFilter(config)
+texts = ["Hello", "Hello", "World"]
+unique, indices = deduplicate_exact(texts)
 
-save_config(config, "pipeline.toml")    # serialize back out
+texts = [
+    "The cat sat on the mat",
+    "The cat sat on the rug",
+    "A dog barked loudly",
+]
+unique, indices = deduplicate_fuzzy(texts, threshold=0.7)
 ```
 
-TOML works without extra dependencies on Python 3.11+. YAML requires `pip install taparash[yaml]`.
+Important APIs:
+- `sha256_hash(text: str) -> str`
+- `ExactDeduplicator`
+- `MinHashDeduplicator`
+- `create_shingles(text: str, k: int = 3)`
+- `create_word_shingles(text: str, k: int = 3)`
+- `deduplicate_exact(...)`
+- `deduplicate_fuzzy(...)`
+
+Recommended tuning:
+- **Threshold 0.9–1.0**: near-identical text only
+- **Threshold 0.7–0.9**: moderate variation
+- **Threshold 0.5–0.7**: broader match set
+- **Word shingles**: better for natural language
+- **Higher `num_perm`**: more accurate, slower
+
+Best practices:
+1. Run exact dedup before fuzzy dedup.
+2. Normalize text where appropriate.
+3. Tune thresholds on real samples.
+4. Prefer word shingles for natural language.
+5. Increase `num_perm` for critical compliance-sensitive workloads.
+
+Limitations:
+- word order still matters
+- very short texts are harder to compare accurately
+- mixed-language corpora can reduce signal quality
+- fuzzy dedup stores signatures in memory
 
 ---
 
-## Policy Profiles
+## CLI boundaries and privacy behavior
 
-Use built-in policy presets as a starting point, then override them with a config file or CLI flags:
+The CLI bounds config files to 1 MiB and filter/check inputs to 10 MiB per file, 100 MiB total, 1 MiB per JSONL line, 1,000 supported check files, 100,000 discovered directory entries, and 100,000 chunks/records. Filtered JSONL outputs mask PII recursively across string values in accepted and rejected records; when masking is disabled, metadata string values are redacted and the selected text field is kept only after passing the pipeline. Rejected records are redacted rather than preserving source content.
 
-```bash
-taparash filter corpus.jsonl clean.jsonl --profile gdpr-rag
-taparash filter records.jsonl clean.jsonl --profile healthcare --config local.toml
-```
-
-Available profiles are `gdpr-rag`, `healthcare`, and `strict-enterprise`. Config-file values take precedence over profile settings; explicit CLI flags take precedence over both. Python users can use `create_policy_config("healthcare")` or inspect available presets with `list_policy_profiles()`. Profiles are configurable starting points, not legal or regulatory compliance certifications.
+These are heuristics, not a guarantee of de-identification.
 
 ---
 
-## CLI
+## Document and data ingestion controls
 
+Cloud and local ingestion helpers enforce hard ceilings by default:
+- at most 1,000 objects
+- 50 MiB per object
+- 500 MiB aggregate transfer
+- 100,000 records per object
+
+Use least-privilege credentials, narrow scopes, read-only permissions, and conservative byte/object limits.
+
+---
+
+## Production operations guide
+
+### Recommended deployment baseline
+- run Taparash behind an internal reverse proxy or ingress
+- bind to a private interface unless deliberate public exposure is required
+- terminate TLS at ingress or proxy
+- treat the dashboard as an internal operations tool
+- prefer one process per container/pod and scale horizontally
+
+### Runtime hardening checklist
+Before production:
+- disable `--reload`
+- set `TAPARASH_API_TOKEN` from a secret manager with at least 32 random characters
+- keep the service on a private network or behind authenticated ingress
+- send `Authorization: Bearer <token>` on API requests
+- enforce request size limits at the proxy
+- apply rate limiting upstream
+- restrict cloud connector credentials to read-only access
+- limit local file ingestion to approved roots
+- pin optional dependency versions
+- configure GitHub branch protection and PyPI environment protection
+- store secrets outside config files
+- monitor disk growth for DLQ files and exports
+
+### Reverse proxy expectations
+Your proxy or ingress should ideally enforce:
+- TLS
+- request size limits
+- request timeouts
+- connection limits
+- access logging
+- extra authentication around dashboard exposure when needed
+
+### Health and readiness
+Taparash exposes `/health` and `/ready` from the FastAPI app.
+
+Use:
+- `/health` for liveness only
+- `/ready` for readiness and routing decisions
+
+Readiness checks pipeline initialization and bounded DLQ checks, but does not validate all downstream dependencies.
+
+### DLQ operations
+The SQLite-backed DLQ stores rejection reason and timestamp only in the current design. It does not retain rejected text or text-derived metadata.
+
+Operational guidance:
+- put the database on persistent storage if retention matters
+- back it up if it is part of compliance evidence
+- rotate or archive exports
+- monitor file size growth
+- define retention, deletion, and incident-response procedures
+
+### Scaling guidance
+- stateless checks scale horizontally
+- deduplication depends on shared state boundaries
+- distributed mode fans out stateless work while dedup remains coordinated locally
+
+### Release readiness checklist
+Before release, ensure:
+- CI passes across supported Python/OS matrix
+- quality/security/build workflows are green
+- the exact built wheel is installed and smoke-tested outside the repo
+- `twine check` passes
+- wheel/sdist contents are reviewed for expected modules and no secrets/test data
+- production settings are validated by an authorized operator
+
+### What Taparash does not solve automatically
+Environment-specific controls still require your platform:
+- network isolation
+- TLS termination
+- user/tenant authorization beyond a shared API token
+- secret rotation
+- backup and retention policies
+- WAF/rate limiting
+- deployment-specific probes
+
+---
+
+## CI/CD and release workflow
+
+Taparash uses GitHub Actions for:
+- multi-version / multi-OS testing
+- code quality checks
+- package building and validation
+- publishing to PyPI
+- dependency monitoring
+
+### Main workflows
+- **Tests**: `.github/workflows/tests.yml`
+- **Code quality**: `.github/workflows/code-quality.yml`
+- **Build**: `.github/workflows/build.yml`
+- **Publish**: `.github/workflows/publish.yml`
+- **Dependencies**: `.github/workflows/dependencies.yml`
+
+### Required secrets
+- `PYPI_API_TOKEN` — publish to PyPI
+
+Optional:
+- `TEST_PYPI_API_TOKEN`
+- `CODECOV_TOKEN`
+
+### Recommended branch protection
+Protect `main` with:
+- required status checks
+- required pull requests
+- at least one approval
+- stale approval dismissal
+- linear history
+- no bypass except a defined break-glass process
+
+### Local validation commands
 ```bash
-# CI quality gate: scan a documentation directory without modifying it
+pip install -e .[dev]
+pip install black isort flake8 mypy bandit pytest-cov
+
+pytest tests/ -v
+pytest tests/ --cov=src/taparash --cov-report=html
+
+black src/taparash/ tests/
+isort src/taparash/ tests/
+flake8 src/taparash/ tests/ --max-line-length=100
+mypy src/taparash/ --ignore-missing-imports
+bandit -r src/taparash/
+
+python -m build
+twine check dist/*
+```
+
+### Documentation/corpus gate example
+```bash
 taparash check ./docs --min-length 1 --no-entropy --no-dedup --fail-on pii-hit --fail-on rejected --min-score 60
-
-# Load settings from a config file (CLI flags override file values)
-taparash filter corpus.jsonl clean.jsonl --config pipeline.toml --stats
-
-# Start with a preset; config file values and then CLI flags override it
-taparash filter corpus.jsonl clean.jsonl --profile gdpr-rag --config pipeline.toml
-
-# Filter a JSONL dataset
-taparash filter corpus.jsonl clean.jsonl --stats
-
-# Pipe from stdin
-cat raw.jsonl | taparash filter - --no-fuzzy --stats > clean.jsonl
-
-# Plain-text files (one chunk per line)
-taparash filter raw.txt clean.txt --format txt --min-length 50
-
-# PII masking only (no dedup / entropy / length)
-taparash mask raw.jsonl masked.jsonl
-
-# European PII opt-ins
-taparash filter corpus.jsonl clean.jsonl --pii-iban --pii-eu-vat --pii-eu-phone
-
-# Anonymization strategies
-taparash filter corpus.jsonl clean.jsonl --pii-strategy hash --stats
-
-# Heuristic quality + language filters
-taparash filter corpus.jsonl clean.jsonl --enable-heuristic --allowed-languages en de fr
-
-# Save rejected chunks for inspection
-taparash filter corpus.jsonl clean.jsonl --rejected rejected.jsonl --no-dlq
-
-# Version
-taparash version
 ```
-
-Key flags for `filter`:
-
-| Flag | Effect |
-|------|--------|
-| `--no-pii` | Disable PII masking |
-| `--no-dedup` | Disable all deduplication |
-| `--no-fuzzy` | Disable MinHash dedup only |
-| `--no-entropy` | Disable gibberish filter |
-| `--profile NAME` | Start from `gdpr-rag`, `healthcare`, or `strict-enterprise` |
-| `--pii-iban` | Enable IBAN detection |
-| `--pii-eu-vat` | Enable EU VAT detection |
-| `--pii-eu-phone` | Enable EU local phone detection |
-| `--pii-dates` | Enable date/time PII detection (opt-in) |
-| `--pii-strategy {redact,hash,replace,tag}` | Anonymization strategy (default: `redact`) |
-| `--enable-heuristic` | Enable heuristic quality filter (Gopher/C4 rules) |
-| `--allowed-languages LANG [LANG ...]` | Language whitelist, e.g. `en de fr` (requires `--enable-language-filter`) |
-| `--enable-language-filter` | Enable language identification gate |
-| `--rejected FILE` | Write rejected chunks (with reason) to FILE |
-| `--stats` | Print summary counts to stderr |
-| `--text-field FIELD` | JSON field containing the text (default: `text`) |
-
-`taparash check INPUT` scans one supported file or recursively scans a directory. Supported inputs: `.txt`, `.text`, `.md`, `.markdown`, `.rst`, `.jsonl`, and `.ndjson`. It never writes filtered output, disables the dead-letter queue, and exits non-zero when a selected condition is found:
-
-| Option | Effect |
-|--------|--------|
-| `--fail-on pii-hit` | Fail if any PII is detected and masked |
-| `--fail-on rejected` | Fail if any chunk is rejected |
-| `--min-score N` | Fail if any chunk scores below `N` |
-| `--min-length N` / `--max-length N` | Override the configured chunk-length limits |
-| `--json` | Emit a machine-readable summary |
-| `--config FILE` / `--profile NAME` | Apply normal configuration precedence |
 
 ---
 
-## LangChain Integration
+## Installation and import verification
 
+If you run `python -c "import taparash..."` from inside the project directory, Python may resolve local repository sources before the installed package.
+
+Recommended verification methods:
+
+### 1. Test from a different directory
 ```bash
-pip install taparash[langchain]
+cd ~
+python -c "import taparash; print(f'Taparash v{taparash.__version__} installed successfully!')"
 ```
 
-```python
-from taparash.integrations.langchain import TaparashDocumentTransformer
-from taparash import QualityConfig
-
-transformer = TaparashDocumentTransformer(
-    config=QualityConfig(enable_pii_masking=True, enable_dlq=False),
-    add_filter_metadata=True,   # injects taparash_accepted / taparash_pii_masked into metadata
-)
-
-# Works anywhere a BaseDocumentTransformer is accepted
-clean_docs = transformer.transform_documents(raw_docs)
-```
-
-Drop it directly into an LCEL chain:
-
-```python
-chain = loader | transformer | embedder
-```
-
-`atransform_documents` is also available for async pipelines. Deduplication state accumulates across calls — create a new instance to reset between independent document sets.
-
----
-
-## REST API
-
+### 2. Use the smoke test script
 ```bash
-pip install taparash[api]
-
-# Start server (default: http://127.0.0.1:8000)
-taparash serve
-
-# With config file and custom port
-taparash serve --config pipeline.toml --host 0.0.0.0 --port 8080
+cd C:/Users/ENIKUMEV6/Documents/taparash
+python scripts/test_installation.py
 ```
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Liveness probe |
-| `/stats` | GET | Cumulative pipeline statistics |
-| `/policy-profiles` | GET | List built-in policy presets |
-| `/filter` | POST | Filter a batch — returns `accepted[]`, `rejected[]` with reason codes |
-| `/filter/demo` | POST | Run an isolated demo batch; optional `profile` selects a policy preset |
-| `/ingest/stream` | WebSocket | Send chunks as they arrive and receive per-chunk decisions plus a final summary |
-| `/filter/single` | POST | Filter one chunk |
-| `/mask` | POST | PII masking only, no other gates |
-| `/query/protect` | POST | Mask PII and block obvious unsafe-query patterns |
-
+### 3. Use a clean virtual environment
 ```bash
-# Filter a batch
-curl -X POST http://localhost:8000/filter \
-  -H "Content-Type: application/json" \
-  -d '{"texts": ["Valid content here.", "x", "Contact sales@acme.com."]}'
-
-# Single chunk
-curl -X POST http://localhost:8000/filter/single \
-  -d '{"text": "Clean text."}'
-
-# Protect a query before retrieval
-curl -X POST http://localhost:8000/query/protect \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Find the account for alice@example.com"}'
+cd ~
+python -m venv test_taparash_env
 ```
+Then install the built wheel and test imports there.
 
-For streaming, connect to `ws://localhost:8000/ingest/stream?profile=gdpr-rag`, send one JSON event per chunk (`{"type":"chunk","text":"..."}`), then send `{"type":"finish"}`. The server replies with a decision after each chunk and a final summary. Deduplication state is isolated to that WebSocket session. The dashboard's **Stream chunks live** action demonstrates the same flow.
-
-Programmatic use:
-```python
-from taparash.server import create_app
-from taparash import QualityConfig
-import uvicorn
-
-app = create_app(QualityConfig(enable_pii_masking=True, enable_dlq=False))
-uvicorn.run(app, host="0.0.0.0", port=8000)
-```
-
-Interactive API docs available at `http://localhost:8000/docs` (Swagger UI).
-
----
-
-## Prometheus Metrics
-
+Useful checks:
 ```bash
-pip install taparash[metrics]
+pip show taparash
+python -c "import taparash; print(taparash.__file__)"
 ```
 
-When `prometheus-client` is installed, `GET /metrics` is automatically available on the REST server in standard Prometheus text format:
+---
 
+## Repository structure
+
+Canonical source of truth:
+- `src/taparash/` — published package implementation
+- `tests/` — repository and CI test suite
+- `tests/legacy/` — migration-era scripts retained as explicit legacy coverage
+- `examples/` — runnable demos and examples
+- `scripts/` — utility scripts such as installation smoke tests
+- `docs/` — operational, release, and usage documentation
+- `.github/workflows/` — CI pipelines
+
+Packaging notes:
+- the published package name is `taparash`
+- the repo uses a standard `src/` layout
+- built distributions intentionally exclude the repository test suite
+- the root `__init__.py` acts as a local development compatibility shim when the repo itself is imported as a package
+
+Contribution guidance:
+1. Add production code under `src/taparash/`.
+2. Add or update tests under `tests/`.
+3. Keep public exports deliberate in `src/taparash/__init__.py`.
+4. Prefer package-relative imports inside package code.
+5. Treat old root-level compatibility surfaces as legacy only.
+
+Current repository layout:
+
+```text
+taparash/
+├── pyproject.toml
+├── README.md
+├── LICENSE
+├── src/
+│   └── taparash/
+├── tests/
+│   ├── test_cli.py
+│   ├── test_server.py
+│   └── legacy/
+├── examples/
+├── scripts/
+└── docs/
+```
+
+---
+
+## Project readiness assessment
+
+### Strengths
+- published package with working build system
+- CI/CD pipeline and multi-platform testing
+- code quality automation
+- modern packaging
+- strong offline/privacy-first positioning
+- completed Phase 1/2/3 capability set documented in the project
+
+### Gaps noted in the readiness review
+The assessment highlighted areas that matter for broader adoption:
+- more practical examples and tutorials
+- contributor documentation such as `CONTRIBUTING.md`
+- issue templates and community workflows
+- visual assets and architecture diagrams
+- benchmark publication
+- clearer use-case documentation and comparison material
+
+### Readiness conclusion
+The assessment characterized the project as having a strong technical base, but needing additional onboarding, examples, and launch materials for broader public-facing promotion.
+
+---
+
+## Release and publishing guidance
+
+### Publication checklist
+- run tests locally
+- build the package
+- validate with `twine check`
+- install the wheel outside the repo and smoke-test imports and core processing
+- publish to TestPyPI first when appropriate
+- publish to production PyPI
+- verify package page and installation flow afterward
+
+### Publishing commands
 ```bash
-taparash serve --config pipeline.toml
-curl http://localhost:8000/metrics
+python -m build
+twine check dist/*
+twine upload --repository testpypi dist/*
+twine upload dist/*
 ```
 
-Exported metrics:
-
-| Metric | Type | Description |
-|--------|------|-------------|
-| `taparash_chunks_processed_total` | Counter | Total chunks seen |
-| `taparash_chunks_accepted_total` | Counter | Chunks that passed all gates |
-| `taparash_chunks_rejected_total{reason}` | Counter | Rejected chunks, labelled by reason (`length`, `entropy`, `exact_duplicate`, …) |
-| `taparash_acceptance_rate` | Gauge | Fraction accepted (0.0–1.0) |
-| `taparash_pipeline_info` | Info | Static labels: `version`, `python` |
-
-Standalone use in any ASGI/WSGI app:
-
-```python
-from prometheus_client import CollectorRegistry, generate_latest, CONTENT_TYPE_LATEST
-from taparash.metrics_exporter import TaparashCollector
-
-registry = CollectorRegistry()
-TaparashCollector(pipeline, registry=registry)
-
-# In your /metrics route:
-return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
-```
+### Notes
+- trusted publishing and environment protection should be configured in GitHub/PyPI
+- use release tags and controlled publish workflows
+- test the exact built artifact, not just the working tree
 
 ---
 
-## LlamaIndex Integration
+## Limits and caveats
 
-```bash
-pip install taparash[llamaindex]
-```
-
-```python
-from taparash.integrations.llamaindex import TaparashNodePostprocessor
-from taparash import QualityConfig
-
-postprocessor = TaparashNodePostprocessor(
-    config=QualityConfig(enable_pii_masking=True, enable_dlq=False),
-    add_filter_metadata=True,   # injects taparash_accepted / taparash_pii_masked into metadata
-)
-
-# Attach to a RetrieverQueryEngine
-query_engine = index.as_query_engine(
-    node_postprocessors=[postprocessor]
-)
-
-# Or call directly
-filtered_nodes = postprocessor.postprocess_nodes(raw_nodes)
-```
-
-Node scores and metadata are preserved. Original nodes are never mutated — the postprocessor copies each node before applying PII masking. Deduplication state accumulates across calls; create a new instance to reset between independent document sets.
+- Taparash is deterministic and offline, but it is not a complete AI security platform.
+- Query protection is heuristic, not a certification that a query is safe.
+- PII masking is useful but not a legal guarantee of de-identification.
+- Dedup and semantic checks depend on thresholds, models, and corpus characteristics.
+- Production use still requires platform controls around auth, TLS, secrets, retention, and networking.
 
 ---
 
-## Benchmarks
+## References and pointers
 
-Run the harness on your own hardware to get reproducible, hardware-normalised numbers:
+Examples live under `examples/`.
+The canonical package source lives under `src/taparash/`.
+Built distributions intentionally exclude the repository test suite; CI and local verification run from the repository itself.
 
-```bash
-python benchmarks/run_benchmark.py          # full suite (~3 min)
-python benchmarks/run_benchmark.py --quick  # smoke test (~25 s)
-```
+Specialized companion docs retained outside this README:
+- `docs/PRODUCTION_OPERATIONS.md` — production runtime guidance
+- `docs/CI_CD_SETUP.md` — CI/CD and publishing workflow details
+- `docs/BENCHMARKS_AND_USE_CASES.md` — adoption-oriented benchmark and use-case guidance
 
-Results are written to `benchmarks/results/benchmark_<date>_<host>.json` and `.md`.
-
-**What is measured:**
-
-| Suite | Description |
-|-------|-------------|
-| Per-gate latency | Median / P95 / P99 µs per chunk for each isolated gate |
-| End-to-end throughput | Chunks/s and **MB/s per CPU core** at batch sizes 100 → 10k |
-| Parallel scaling | Throughput vs. worker count (1 → N cores) |
-| Memory | Peak RSS delta and MB per million tokens |
-
-**Reference numbers — stateless gates only (`--no-fuzzy`)**
-
-> Hardware: Intel Core i7-8550U · 8 logical / 4 physical cores · 16.9 GB RAM · Windows 11 · Python 3.12.9
-
-| Batch size | Chunks/s | MB/s | MB/s per core |
-|-----------|---------|------|---------------|
-| 100 | 8,936 | 2.83 | **0.354** |
-| 500 | 8,860 | 2.84 | **0.355** |
-
-Per-gate latency (median µs/chunk):
-
-| Gate | Median µs | P95 µs |
-|------|-----------|--------|
-| Length validation | 3.4 | 3.4 |
-| Exact dedup (SHA-256) | 5.9 | 6.6 |
-| Entropy check | 62.0 | 63.6 |
-| PII masking | 148.1 | 154.9 |
-| Fuzzy dedup (MinHash-128) | 15,035 | 15,245 |
-| **Full pipeline (no fuzzy)** | **132.9** | **149.3** |
-
-> MinHash is intentionally excluded from the throughput headline — at 128 permutations it dominates (~15 ms/chunk) and is not comparable to tools that skip probabilistic dedup. Run `python benchmarks/run_benchmark.py` (without `--no-fuzzy`) to measure the complete pipeline on your hardware.
-
-**Comparison with other tools**
-
-These tools solve adjacent but distinct sub-problems. A fair comparison must:
-1. Run each tool's own benchmark on the **same hardware**.
-2. Report CPU model, core count, RAM, and OS.
-3. State what each tool actually does (scope differs).
-
-| Tool | Scope | How to benchmark |
-|------|-------|-----------------|
-| **taparash** | Post-parse quality filtering (dedup, PII, entropy) | `python benchmarks/run_benchmark.py --no-fuzzy` |
-| NeMo Curator | Full dataset curation incl. GPU-accelerated dedup | NeMo Curator's own benchmark scripts |
-| Unstructured.io | Document parsing (PDF/HTML → text) | Unstructured's benchmark CLI |
-
----
-
-## Development
-
-```bash
-git clone https://github.com/sn391/taparash.git
-cd taparash
-pip install -e ".[all,dev]"
-pytest tests/
-```
-
----
-
-## Roadmap
-
-| Version | Status | Highlights |
-|---------|--------|------------|
-| v0.1 | ✅ | Length, PII masking, entropy, exact + fuzzy dedup |
-| v0.2 | ✅ | Semantic dedup, DLQ, parallel processing |
-| v0.3 | ✅ | NLI contradiction detection, profiling, PDF/HTML document connectors |
-| v0.4 | ✅ | Observability, extensible PII, distributed (Ray) backend |
-| v0.5 | ✅ | Multi-language PII, CLI, LangChain/LlamaIndex adapters, async and REST APIs, YAML/TOML config, Prometheus metrics |
-| v0.5.1 | ✅ In repo | Dashboard, audit export, policy profiles, streaming ingestion, CI/CD quality gate, explainable scores, query protection |
-| v0.6 | 🔜 | Custom gate plugins, JSON/CSV schema validation |
-| v0.7 | 🔜 | Cloud storage connectors, human review and feedback loop |
-| v0.8 | 🔜 | Data-drift monitoring and quality trend reports |
-
----
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
----
-
-<div align="center">
-
-[GitHub](https://github.com/sn391/taparash) · [Issues](https://github.com/sn391/taparash/issues) · [PyPI](https://pypi.org/project/taparash/)
-
-</div>
+For implementation-specific dedup internals, operational details, release notes, and CI procedures, the original markdown materials have now been consolidated into this root README.
